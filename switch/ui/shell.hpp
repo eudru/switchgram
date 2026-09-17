@@ -682,12 +682,13 @@ class Shell {
     std::string preferences_path_;
     bool preferences_loaded_ = false;
     bool retention_sent_ = false;
-    // Frame 06's "Вибрация при смене фокуса" and frame 10's "Анимация
-    // стикеров и эмодзи" are ours to honour, so they live here rather than in
-    // the shared preference record, which has no field for either.
-    bool rumble_on_focus_ = false;
+    // Frame 10's "Анимация стикеров и эмодзи", ours to honour, so it lives here
+    // rather than in the shared preference record, which has no field for it.
+    //
+    // Frame 06's rumble and left-stick cursor were here too and are gone: both
+    // were a flag nothing outside the settings screen ever read, so the switches
+    // reported a state the client did not have.
     bool animate_stickers_ = true;
-    bool stick_cursor_ = true;
 
     // ── The console album (frame 03c) ───────────────────────────────────────
     bool album_open_ = false;

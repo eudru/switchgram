@@ -2773,6 +2773,11 @@ namespace {
 
 constexpr std::size_t kSettingsSectionCount = 8;
 
+// A settings row carries a label and a line under it. At 46 units those
+// two touched — the accounts list showed it first, where a name drawn as
+// an emoji stands taller than a letter does.
+constexpr float kSettingsRowHeight = 52.0f;
+
 // The About page's three codes. Kept here rather than spelled into the drawing
 // so the address a scanner reads and the address a person copies by hand are
 // literally the same string.
@@ -2823,15 +2828,14 @@ const Row kSoundRows[] = {
      Row::Kind::Toggle},
 };
 
+// One row, and it is the one that works. "Курсор от левого стика" and
+// "Вибрация при смене фокуса" were here too: both flipped a variable that
+// nothing else ever read — `padGetStickPos` is not called anywhere and neither
+// is `hidSendVibrationValues` — so they were two switches that reported a state
+// they did not have. A missing setting is honest; a dead one is not.
 const Row kGamepadRows[] = {
     {"Подсказки кнопок внизу экрана", "Button hints along the bottom",
      "Скрыть на время можно кнопкой «минус»", "Minus hides them for a while",
-     Row::Kind::Toggle},
-    {"Курсор от левого стика", "Cursor from the left stick",
-     "Включается в медиа и выделении текста", "Used in media and text selection",
-     Row::Kind::Toggle},
-    {"Вибрация при смене фокуса", "Rumble when the focus moves",
-     "Короткий отклик HD Rumble", "A short HD Rumble response",
      Row::Kind::Toggle},
 };
 const Row kDataRows[] = {
@@ -2842,13 +2846,13 @@ const Row kDataRows[] = {
      "Сообщения останутся — удалятся только скачанные файлы",
      "Messages stay — only downloaded files are removed", Row::Kind::Action},
 };
+// The theme row is gone with it. It offered a choice of one — the handler only
+// ever looked at row 0 — and its own caption said why there is no second theme,
+// which is a sentence, not a control.
 const Row kLookRows[] = {
     {"Анимация стикеров и эмодзи", "Animate stickers and emoji",
      "Выключите, чтобы беречь батарею в портативе",
      "Turn off to save battery in handheld", Row::Kind::Toggle},
-    {"Тема", "Theme",
-     "Тёмная единственная: на большом экране светлая слепит",
-     "Dark only: a light theme glares on a big screen", Row::Kind::Choice},
 };
 // One row, and it has to say both things it does. It was called "Раскладка
 // клавиатуры", so somebody opening the section called "Язык" found only a
@@ -3006,16 +3010,13 @@ std::string Shell::settings_value(std::size_t row) const {
         case 1:
             return sound::enabled() ? tr("Вкл", "On") : tr("Выкл", "Off");
         case 2:
-            if (row == 0) return hints_visible_ ? tr("Вкл", "On") : tr("Выкл", "Off");
-            if (row == 1) return stick_cursor_ ? tr("Вкл", "On") : tr("Выкл", "Off");
-            return rumble_on_focus_ ? tr("Вкл", "On") : tr("Выкл", "Off");
+            return hints_visible_ ? tr("Вкл", "On") : tr("Выкл", "Off");
         case 3:
             if (row == 0) return retention_label(preferences_.history_retention);
             return bytes_label(model_.dialog_cache_bytes +
                                model_.media_cache_bytes);
         case 4:
-            if (row == 0) return animate_stickers_ ? tr("Вкл", "On") : tr("Выкл", "Off");
-            return tr("Тёмная", "Dark");
+            return animate_stickers_ ? tr("Вкл", "On") : tr("Выкл", "Off");
         case 5:
             return preferences_.language == 1 ? "Русский  ·  ЙЦУКЕН"
                                               : "English  ·  QWERTY";
@@ -3064,9 +3065,7 @@ void Shell::settings_activate(std::size_t row, int delta) {
             }
             break;
         case 2:
-            if (row == 0) hints_visible_ = !hints_visible_;
-            else if (row == 1) stick_cursor_ = !stick_cursor_;
-            else rumble_on_focus_ = !rumble_on_focus_;
+            hints_visible_ = !hints_visible_;
             break;
         case 3:
             if (row == 0) {
@@ -3423,14 +3422,15 @@ void Shell::draw_settings() const {
         const bool focused = i == settings_cursor_;
         const float row_w = w - left_w - t::metric::kPadding * 2.0f;
         const float row_x = left_w + t::metric::kPadding;
-        d::rounded(row_x, row_y, row_w, 46.0f, 8.0f,
+        d::rounded(row_x, row_y, row_w, kSettingsRowHeight, 8.0f,
                    focused ? t::kOutgoing : t::kSurface2);
-        d::ring(row_x, row_y, row_w, 46.0f, 8.0f, focused ? 2.0f : 1.0f,
-                focused ? t::kMauve : t::kSurface1);
-        touch_region(row_x, row_y, row_w, 46.0f, Touch::SettingsRow, i);
-        d::text(row_x + 14.0f, row_y + 8.0f, t::type::kPreview, t::kText,
+        d::ring(row_x, row_y, row_w, kSettingsRowHeight, 8.0f,
+                focused ? 2.0f : 1.0f, focused ? t::kMauve : t::kSurface1);
+        touch_region(row_x, row_y, row_w, kSettingsRowHeight,
+                     Touch::SettingsRow, i);
+        d::text(row_x + 14.0f, row_y + 9.0f, t::type::kPreview, t::kText,
                 d::elide(t::type::kPreview, settings_label(i), row_w - 180.0f));
-        d::text(row_x + 14.0f, row_y + 27.0f, t::type::kMeta, t::kOverlay0,
+        d::text(row_x + 14.0f, row_y + 31.0f, t::type::kMeta, t::kOverlay0,
                 d::elide(t::type::kMeta, settings_caption(i), row_w - 180.0f));
 
         const std::string value = settings_value(i);
@@ -3455,7 +3455,7 @@ void Shell::draw_settings() const {
                         t::type::kPreview, t::kOverlay0, ">");
             }
         }
-        row_y += 56.0f;
+        row_y += kSettingsRowHeight + 8.0f;
     }
 
     // Frame 00 itself, under the gamepad section's own switches: "одна кнопка —
