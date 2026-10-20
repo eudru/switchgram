@@ -25,6 +25,7 @@ HOST_TRANSPORT_SOURCES=(
   "$ROOT/source/mtproto/connection.cpp"
   "$ROOT/source/mtproto/probe.cpp"
   "$ROOT/source/platform/network.cpp"
+  "$ROOT/source/platform/proxy.cpp"
 )
 
 HOST_APPLICATION_SOURCES=(

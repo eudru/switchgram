@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <string>
 #include <vector>
@@ -523,7 +524,7 @@ Shell::Layout Shell::layout() const {
     l.inner_w = std::max(32.0f, l.pane_w * t::metric::kBubbleMaxFraction -
                                     t::metric::kBubblePaddingX * 2.0f);
     l.line_h = d::line_height(t::type::kBody);
-    l.body_top = t::metric::kTopBarHeight + t::metric::kBarHeight;
+    l.body_top = t::metric::kPaneHeaderHeight;
     // Above the compose row, which is itself above the hint bar. The mockups
     // put the button captions across the very bottom of the screen, so every
     // pane has to end before it.
@@ -1239,6 +1240,18 @@ void Shell::handle_input(std::uint64_t down, std::uint64_t) {
         }
     }
 
+    // The button overlay sits over everything and answers B or minus.
+    if (help_open_) {
+        if (down & (HidNpadButton_B | HidNpadButton_Minus | HidNpadButton_A)) {
+            help_open_ = false;
+        }
+        return;
+    }
+    if ((down & HidNpadButton_Minus) && help_available()) {
+        help_open_ = true;
+        return;
+    }
+
     // A call is the whole screen and the whole pad while it is up.
     if (showing_call() && !exit_confirm_) {
         (void)call_input(down);
@@ -1326,6 +1339,13 @@ void Shell::handle_input(std::uint64_t down, std::uint64_t) {
     if (exit_confirm_) {
         if (down & HidNpadButton_A) exit_requested_ = true;
         if (down & (HidNpadButton_B | HidNpadButton_Plus)) exit_confirm_ = false;
+        return;
+    }
+
+    // The standalone proxy editor, reached from the login. It owns the pad
+    // until B takes it back to the sign-in.
+    if (proxy_screen_open_) {
+        (void)proxy_input(down);
         return;
     }
 
@@ -1560,7 +1580,15 @@ void Shell::handle_input(std::uint64_t down, std::uint64_t) {
             model_.phase == tg3ds::AppPhase::AuthPassword ||
             model_.phase == tg3ds::AppPhase::AuthPasswordLoading;
 
-        if (wants_password && (down & (HidNpadButton_A | HidNpadButton_Y))) {
+        // Y is the proxy, on every sign-in screen: in a network where
+        // Telegram is blocked nothing else here can work without it.
+        if (down & HidNpadButton_Y) {
+            proxy_load_draft();
+            proxy_screen_open_ = true;
+            proxy_cursor_ = 0;
+            return;
+        }
+        if (wants_password && (down & HidNpadButton_A)) {
             // Two-step verification. The password never reaches the model or
             // this object: it goes straight into the action and is dispatched.
             std::string password;
@@ -1599,9 +1627,8 @@ void Shell::handle_input(std::uint64_t down, std::uint64_t) {
         focus_ = Focus::Conversation;
     }
 
-    // "Подсказки кнопок: показать или скрыть" — frame 00's minus, and frame 06
-    // says so again under the gamepad settings.
-    if (down & HidNpadButton_Minus) hints_visible_ = !hints_visible_;
+    // Minus is the "Кнопки" overlay now (see the top of this function); the
+    // bar itself is switched off from the gamepad settings.
 
     // L and R are the chat sections, everywhere. One button, one meaning.
     if (down & HidNpadButton_R) cycle_section(1);
@@ -2771,12 +2798,15 @@ void Shell::draw_album() const {
 
 namespace {
 
-constexpr std::size_t kSettingsSectionCount = 8;
+constexpr std::size_t kSettingsSectionCount = 9;
 
 // A settings row carries a label and a line under it. At 46 units those
 // two touched — the accounts list showed it first, where a name drawn as
 // an emoji stands taller than a letter does.
-constexpr float kSettingsRowHeight = 52.0f;
+constexpr float kSettingsRowHeight = 60.0f;
+constexpr float kSettingsRowGap = 6.0f;
+
+const char* const kProxyFile = "sdmc:/switch/sporegram/proxy.txt";
 
 // The About page's three codes. Kept here rather than spelled into the drawing
 // so the address a scanner reads and the address a person copies by hand are
@@ -2810,12 +2840,13 @@ constexpr std::size_t kAboutCodeCount =
 const char* settings_section_label(std::size_t index) {
     switch (index) {
         case 0: return tr("Аккаунты", "Accounts");
-        case 1: return tr("Уведомления", "Notifications");
-        case 2: return tr("Управление геймпадом", "Gamepad");
-        case 3: return tr("Данные и память", "Data and storage");
-        case 4: return tr("Оформление", "Appearance");
-        case 5: return tr("Язык", "Language");
-        case 6: return tr("Аккаунт", "Account");
+        case 1: return tr("Прокси", "Proxy");
+        case 2: return tr("Уведомления", "Notifications");
+        case 3: return tr("Управление геймпадом", "Gamepad");
+        case 4: return tr("Данные и память", "Data and storage");
+        case 5: return tr("Оформление", "Appearance");
+        case 6: return tr("Язык", "Language");
+        case 7: return tr("Аккаунт", "Account");
         default: return tr("О программе", "About");
     }
 }
@@ -2835,7 +2866,8 @@ const Row kSoundRows[] = {
 // they did not have. A missing setting is honest; a dead one is not.
 const Row kGamepadRows[] = {
     {"Подсказки кнопок внизу экрана", "Button hints along the bottom",
-     "Скрыть на время можно кнопкой «минус»", "Minus hides them for a while",
+     "Список всех кнопок всегда открывается «минусом»",
+     "Minus always opens the list of every button",
      Row::Kind::Toggle},
 };
 const Row kDataRows[] = {
@@ -2913,6 +2945,11 @@ std::string bytes_label(std::int64_t bytes) {
 
 std::size_t Shell::settings_rows(const SettingsRow*& rows) const {
     switch (settings_section_) {
+        case 1:
+            // The proxy section has rows of its own, built per frame from the
+            // draft (see proxy_rows); the generic table has none for it.
+            rows = nullptr;
+            return 0;
         case 0:
             // Built per call rather than declared: how many slots there are is
             // the entry point's business, not this file's.
@@ -2921,22 +2958,22 @@ std::size_t Shell::settings_rows(const SettingsRow*& rows) const {
                 std::min(account_slots_,
                          static_cast<int>(sizeof(kAccountSlotRows) /
                                           sizeof(kAccountSlotRows[0]))));
-        case 1:
+        case 2:
             rows = kSoundRows;
             return sizeof(kSoundRows) / sizeof(kSoundRows[0]);
-        case 2:
+        case 3:
             rows = kGamepadRows;
             return sizeof(kGamepadRows) / sizeof(kGamepadRows[0]);
-        case 3:
+        case 4:
             rows = kDataRows;
             return sizeof(kDataRows) / sizeof(kDataRows[0]);
-        case 4:
+        case 5:
             rows = kLookRows;
             return sizeof(kLookRows) / sizeof(kLookRows[0]);
-        case 5:
+        case 6:
             rows = kLanguageRows;
             return sizeof(kLanguageRows) / sizeof(kLanguageRows[0]);
-        case 6:
+        case 7:
             rows = kAccountRows;
             return sizeof(kAccountRows) / sizeof(kAccountRows[0]);
         default:
@@ -3007,17 +3044,17 @@ std::string Shell::settings_value(std::size_t row) const {
             return row < account_list_.size() && account_list_[row].used
                        ? std::string{tr("переключиться", "switch")}
                        : std::string{tr("войти", "sign in")};
-        case 1:
-            return sound::enabled() ? tr("Вкл", "On") : tr("Выкл", "Off");
         case 2:
-            return hints_visible_ ? tr("Вкл", "On") : tr("Выкл", "Off");
+            return sound::enabled() ? tr("Вкл", "On") : tr("Выкл", "Off");
         case 3:
+            return hints_visible_ ? tr("Вкл", "On") : tr("Выкл", "Off");
+        case 4:
             if (row == 0) return retention_label(preferences_.history_retention);
             return bytes_label(model_.dialog_cache_bytes +
                                model_.media_cache_bytes);
-        case 4:
-            return animate_stickers_ ? tr("Вкл", "On") : tr("Выкл", "Off");
         case 5:
+            return animate_stickers_ ? tr("Вкл", "On") : tr("Выкл", "Off");
+        case 6:
             return preferences_.language == 1 ? "Русский  ·  ЙЦУКЕН"
                                               : "English  ·  QWERTY";
         default:
@@ -3056,7 +3093,7 @@ void Shell::settings_activate(std::size_t row, int delta) {
                 exit_requested_ = true;
             }
             break;
-        case 1:
+        case 2:
             sound::set_enabled(!sound::enabled());
             preferences_.notification_sound = sound::enabled();
             if (!preferences_path_.empty()) {
@@ -3064,10 +3101,10 @@ void Shell::settings_activate(std::size_t row, int delta) {
                                                   preferences_);
             }
             break;
-        case 2:
+        case 3:
             hints_visible_ = !hints_visible_;
             break;
-        case 3:
+        case 4:
             if (row == 0) {
                 // Four values, cycled in the direction asked for — the deck's
                 // "A берёт строку, влево-вправо перебирают значение".
@@ -3084,13 +3121,13 @@ void Shell::settings_activate(std::size_t row, int delta) {
                     tg3ds::platform::monotonic_time_microseconds() / 1000 + 5000;
             }
             break;
-        case 4:
+        case 5:
             if (row == 0) {
                 animate_stickers_ = !animate_stickers_;
                 media::set_animation_enabled(animate_stickers_);
             }
             break;
-        case 5:
+        case 6:
             preferences_.language = preferences_.language == 1 ? 0u : 1u;
             // Frame 13: "Язык интерфейса и раскладка экранной клавиатуры
             // меняются вместе." 1 is Russian in `UiPreferences`' own
@@ -3101,7 +3138,7 @@ void Shell::settings_activate(std::size_t row, int delta) {
                                                   preferences_);
             }
             break;
-        case 6:
+        case 7:
             if (row == 0) {
                 // Nothing to change here — the binding is the console's, not
                 // a setting. Pressing it says why, which is the one useful
@@ -3153,6 +3190,10 @@ void Shell::settings_activate(std::size_t row, int delta) {
 void Shell::settings_open() {
     settings_open_ = true;
     settings_cursor_ = 0;
+    // The proxy draft starts from what is live every time the screen opens,
+    // so an abandoned edit does not linger as if it had been saved.
+    proxy_load_draft();
+    proxy_cursor_ = 0;
     if (!retention_sent_) {
         retention_sent_ = true;
         // "SetHistoryRetention надо отправить на старте, иначе сохранённая
@@ -3182,6 +3223,7 @@ bool Shell::settings_input(std::uint64_t down) {
             kSettingsSectionCount;
         settings_cursor_ = 0;
     }
+    if (settings_section_ == 1) return proxy_input(down);
     if (settings_section_ == kSettingsSectionCount - 1) {
         // About: the arrows step between the three codes rather than through
         // rows it does not have.
@@ -3209,6 +3251,550 @@ bool Shell::settings_input(std::uint64_t down) {
         if (down & HidNpadButton_Left) settings_activate(row, -1);
     }
     return true;
+}
+
+// ── Proxy ────────────────────────────────────────────────────────────────────
+//
+// In much of the world Telegram is reachable only through a proxy, and the
+// login is the first thing that needs it — so the editor is a settings section
+// and, before there is any account, a screen of its own behind the login's Y.
+// Everything is edited on a draft; only "Сохранить и переподключиться" writes
+// the file, hands the route to the transport and restarts the connection.
+
+namespace {
+
+const char* proxy_type_label(tg3ds::platform::ProxyType type) {
+    switch (type) {
+        case tg3ds::platform::ProxyType::Socks5: return "SOCKS5";
+        case tg3ds::platform::ProxyType::Http: return "HTTP";
+        case tg3ds::platform::ProxyType::MtProto: return "MTProto";
+        case tg3ds::platform::ProxyType::None: break;
+    }
+    return "—";
+}
+
+// A secret on screen is the proxy's password: the first few characters say
+// which one it is, and the rest stays off a television.
+std::string masked_secret(const std::string& secret) {
+    if (secret.empty()) return {};
+    if (secret.size() <= 6) return secret.substr(0, 2) + "…";
+    return secret.substr(0, 6) + "…";
+}
+
+}  // namespace
+
+std::string Shell::proxy_status_line() const {
+    const tg3ds::platform::ProxyConfig live = tg3ds::platform::current_proxy();
+    if (!live.enabled()) return tr("Без прокси", "No proxy");
+    return std::string{tr("Прокси: ", "Proxy: ")} +
+           tg3ds::platform::proxy_summary(live);
+}
+
+void Shell::proxy_load_draft() {
+    const tg3ds::platform::ProxyConfig live = tg3ds::platform::current_proxy();
+    proxy_draft_ = live;
+    proxy_draft_on_ = live.enabled();
+    proxy_draft_type_ = live.type != tg3ds::platform::ProxyType::None
+                            ? live.type
+                            : tg3ds::platform::ProxyType::MtProto;
+    proxy_draft_loaded_ = true;
+    proxy_dirty_ = false;
+}
+
+std::size_t Shell::proxy_rows(ProxyRowId* out) const {
+    std::size_t n = 0;
+    out[n++] = ProxyRowId::Enabled;
+    if (proxy_draft_on_) {
+        out[n++] = ProxyRowId::Type;
+        out[n++] = ProxyRowId::Host;
+        out[n++] = ProxyRowId::Port;
+        if (proxy_draft_type_ == tg3ds::platform::ProxyType::MtProto) {
+            out[n++] = ProxyRowId::Secret;
+        } else {
+            out[n++] = ProxyRowId::Username;
+            out[n++] = ProxyRowId::Password;
+        }
+    }
+    out[n++] = ProxyRowId::PasteLink;
+    out[n++] = ProxyRowId::LoadFile;
+    out[n++] = ProxyRowId::Save;
+    return n;
+}
+
+std::string Shell::proxy_row_label(ProxyRowId id) const {
+    switch (id) {
+        case ProxyRowId::Enabled: return tr("Использовать прокси", "Use a proxy");
+        case ProxyRowId::Type: return tr("Тип", "Type");
+        case ProxyRowId::Host: return tr("Сервер", "Server");
+        case ProxyRowId::Port: return tr("Порт", "Port");
+        case ProxyRowId::Username: return tr("Логин", "Username");
+        case ProxyRowId::Password: return tr("Пароль", "Password");
+        case ProxyRowId::Secret: return tr("Секрет", "Secret");
+        case ProxyRowId::PasteLink: return tr("Вставить ссылку", "Paste a link");
+        case ProxyRowId::LoadFile: return tr("Загрузить из файла", "Load from file");
+        case ProxyRowId::Save:
+            return tr("Сохранить и переподключиться", "Save and reconnect");
+    }
+    return {};
+}
+
+std::string Shell::proxy_row_caption(ProxyRowId id) const {
+    switch (id) {
+        case ProxyRowId::Enabled:
+            return tr("Для всех аккаунтов на этой консоли",
+                      "For every account on this console");
+        case ProxyRowId::Type:
+            return tr("MTProto — прокси Telegram; SOCKS5 и HTTP — обычные",
+                      "MTProto is Telegram's own; SOCKS5 and HTTP are generic");
+        case ProxyRowId::Host:
+            return tr("Адрес или имя хоста", "Address or host name");
+        case ProxyRowId::Port: return tr("1–65535", "1–65535");
+        case ProxyRowId::Username:
+            return tr("Необязательно", "Optional");
+        case ProxyRowId::Password:
+            return tr("Необязательно · скрыт", "Optional · hidden");
+        case ProxyRowId::Secret:
+            return tr("Hex или base64 из ссылки, ee… для Fake TLS",
+                      "Hex or base64 from the link, ee… for Fake TLS");
+        case ProxyRowId::PasteLink:
+            return tr("tg://proxy?…, t.me/socks?…, socks5://… или http://…",
+                      "tg://proxy?…, t.me/socks?…, socks5://… or http://…");
+        case ProxyRowId::LoadFile:
+            return tr("/switch/sporegram/proxy.txt — ссылка tg:// или строки key=value",
+                      "/switch/sporegram/proxy.txt — a tg:// link or key=value lines");
+        case ProxyRowId::Save:
+            return proxy_dirty_
+                       ? tr("Есть несохранённые изменения",
+                            "There are unsaved changes")
+                       : tr("Запишет proxy.txt и переподключит Telegram · X",
+                            "Writes proxy.txt and reconnects to Telegram · X");
+    }
+    return {};
+}
+
+std::string Shell::proxy_row_value(ProxyRowId id) const {
+    const auto or_dash = [](const std::string& v) {
+        return v.empty() ? std::string{tr("не задан", "not set")} : v;
+    };
+    switch (id) {
+        case ProxyRowId::Enabled:
+            return proxy_draft_on_ ? tr("Вкл", "On") : tr("Выкл", "Off");
+        case ProxyRowId::Type: return proxy_type_label(proxy_draft_type_);
+        case ProxyRowId::Host: return or_dash(proxy_draft_.host);
+        case ProxyRowId::Port:
+            return proxy_draft_.port == 0 ? std::string{tr("не задан", "not set")}
+                                          : std::to_string(proxy_draft_.port);
+        case ProxyRowId::Username:
+            return proxy_draft_.username.empty() ? std::string{"—"}
+                                                 : proxy_draft_.username;
+        case ProxyRowId::Password:
+            return proxy_draft_.password.empty() ? std::string{"—"}
+                                                 : std::string{"••••••"};
+        case ProxyRowId::Secret:
+            return or_dash(masked_secret(proxy_draft_.secret));
+        case ProxyRowId::PasteLink: return tr("Ввести", "Enter");
+        case ProxyRowId::LoadFile: return "proxy.txt";
+        case ProxyRowId::Save:
+            return proxy_dirty_ ? tr("Сохранить", "Save") : tr("Применить", "Apply");
+    }
+    return {};
+}
+
+Shell::SettingsRow::Kind Shell::proxy_row_kind(ProxyRowId id) const {
+    switch (id) {
+        case ProxyRowId::Enabled: return SettingsRow::Kind::Toggle;
+        case ProxyRowId::Type: return SettingsRow::Kind::Choice;
+        default: return SettingsRow::Kind::Action;
+    }
+}
+
+void Shell::proxy_save() {
+    tg3ds::platform::ProxyConfig config = proxy_draft_;
+    config.type = proxy_draft_on_ ? proxy_draft_type_
+                                  : tg3ds::platform::ProxyType::None;
+    if (proxy_draft_on_) {
+        const char* missing = nullptr;
+        if (config.host.empty()) {
+            missing = tr("Укажите сервер", "Enter the server");
+        } else if (config.port == 0) {
+            missing = tr("Укажите порт", "Enter the port");
+        } else if (config.type == tg3ds::platform::ProxyType::MtProto &&
+                   config.secret.empty()) {
+            missing = tr("Для MTProto нужен секрет", "MTProto needs a secret");
+        }
+        if (missing != nullptr) {
+            notice_ = missing;
+            notice_until_ms_ = now_ms() + 5000;
+            return;
+        }
+    }
+    const bool written = tg3ds::platform::save_proxy_file(kProxyFile, config);
+    tg3ds::platform::set_proxy(config);
+    proxy_dirty_ = false;
+    notice_ = written ? (config.enabled()
+                             ? tr("Прокси сохранён — переподключение…",
+                                  "Proxy saved — reconnecting…")
+                             : tr("Прокси выключен — переподключение…",
+                                  "Proxy off — reconnecting…"))
+                      : tr("Не удалось записать proxy.txt — прокси только до перезапуска",
+                           "Could not write proxy.txt — the proxy lasts until restart");
+    notice_until_ms_ = now_ms() + 5000;
+
+    // A live session reconnects in place. During sign-in there may be no
+    // connection worth keeping, so the controller is rebuilt instead — the
+    // same route an account switch takes, on the same account.
+    if (showing_login() || showing_startup()) {
+        restart_requested_ = true;
+        exit_requested_ = true;
+        proxy_screen_open_ = false;
+    } else {
+        queue(UiActionType::Reconnect);
+    }
+}
+
+void Shell::proxy_activate(std::size_t row, int delta) {
+    if (!proxy_draft_loaded_) proxy_load_draft();
+    ProxyRowId ids[12];
+    const std::size_t count = proxy_rows(ids);
+    if (row >= count) return;
+    const ProxyRowId id = ids[row];
+    using PT = tg3ds::platform::ProxyType;
+
+    const auto edit = [&](const char* header, const char* guide,
+                          std::string& field, bool secret, std::uint32_t max) {
+        std::string text = field;
+        const keyboard::Prompt prompt{header, guide, field, secret, max};
+        if (keyboard::show(prompt, text, keep_alive_)) {
+            // Trimmed: a pasted value often carries a trailing space.
+            while (!text.empty() && (text.back() == ' ' || text.back() == '\n')) {
+                text.pop_back();
+            }
+            while (!text.empty() && text.front() == ' ') text.erase(0, 1);
+            if (text != field) {
+                field = text;
+                proxy_dirty_ = true;
+            }
+            return true;
+        }
+        return false;
+    };
+
+    switch (id) {
+        case ProxyRowId::Enabled:
+            proxy_draft_on_ = !proxy_draft_on_;
+            proxy_dirty_ = true;
+            break;
+        case ProxyRowId::Type: {
+            static constexpr PT kOrder[] = {PT::MtProto, PT::Socks5, PT::Http};
+            int at = 0;
+            for (int i = 0; i < 3; ++i) {
+                if (kOrder[i] == proxy_draft_type_) at = i;
+            }
+            const int step = delta == 0 ? 1 : delta;
+            proxy_draft_type_ = kOrder[(at + 3 + step) % 3];
+            proxy_dirty_ = true;
+            break;
+        }
+        case ProxyRowId::Host:
+            (void)edit(tr("Сервер прокси", "Proxy server"), "proxy.example.com",
+                       proxy_draft_.host, false, 255);
+            break;
+        case ProxyRowId::Port: {
+            std::string text = proxy_draft_.port == 0
+                                   ? std::string{}
+                                   : std::to_string(proxy_draft_.port);
+            if (!edit(tr("Порт прокси", "Proxy port"), "443", text, false, 5)) {
+                break;
+            }
+            char* end = nullptr;
+            const long value = std::strtol(text.c_str(), &end, 10);
+            if (text.empty() || end == nullptr || *end != '\0' || value < 1 ||
+                value > 65535) {
+                notice_ = tr("Порт — число от 1 до 65535",
+                             "The port is a number from 1 to 65535");
+                notice_until_ms_ = now_ms() + 5000;
+                break;
+            }
+            proxy_draft_.port = static_cast<std::uint16_t>(value);
+            proxy_dirty_ = true;
+            break;
+        }
+        case ProxyRowId::Username:
+            (void)edit(tr("Логин прокси", "Proxy username"), "", proxy_draft_.username,
+                       false, 255);
+            break;
+        case ProxyRowId::Password:
+            (void)edit(tr("Пароль прокси", "Proxy password"), "",
+                       proxy_draft_.password, true, 255);
+            break;
+        case ProxyRowId::Secret:
+            (void)edit(tr("Секрет MTProto", "MTProto secret"), "ee…",
+                       proxy_draft_.secret, true, 512);
+            break;
+        case ProxyRowId::PasteLink: {
+            std::string link;
+            const keyboard::Prompt prompt{tr("Ссылка на прокси", "Proxy link"),
+                                          "tg://proxy?server=…&port=…&secret=…",
+                                          {}, false, 1024};
+            if (!keyboard::show(prompt, link, keep_alive_) || link.empty()) break;
+            tg3ds::platform::ProxyConfig parsed;
+            std::string error;
+            if (tg3ds::platform::parse_proxy_link(link, parsed, error)) {
+                proxy_draft_ = parsed;
+                proxy_draft_on_ = true;
+                proxy_draft_type_ = parsed.type;
+                proxy_dirty_ = true;
+                notice_ = tr("Ссылка принята — сохраните, чтобы применить",
+                             "Link accepted — save to apply");
+            } else {
+                notice_ = std::string{tr("Ссылка не распознана: ",
+                                         "Link not recognised: ")} +
+                          error;
+            }
+            notice_until_ms_ = now_ms() + 6000;
+            break;
+        }
+        case ProxyRowId::LoadFile: {
+            tg3ds::platform::ProxyConfig loaded;
+            if (tg3ds::platform::load_proxy_file(kProxyFile, loaded)) {
+                proxy_draft_ = loaded;
+                proxy_draft_on_ = loaded.enabled();
+                if (loaded.type != PT::None) proxy_draft_type_ = loaded.type;
+                proxy_dirty_ = true;
+                notice_ = loaded.enabled()
+                              ? std::string{tr("Загружено: ", "Loaded: ")} +
+                                    tg3ds::platform::proxy_summary(loaded)
+                              : std::string{tr("В файле прокси выключен",
+                                               "The file turns the proxy off")};
+            } else {
+                notice_ = tr("Нет файла /switch/sporegram/proxy.txt",
+                             "No /switch/sporegram/proxy.txt on the card");
+            }
+            notice_until_ms_ = now_ms() + 6000;
+            break;
+        }
+        case ProxyRowId::Save:
+            proxy_save();
+            break;
+    }
+}
+
+bool Shell::proxy_input(std::uint64_t down) {
+    if (!proxy_draft_loaded_) proxy_load_draft();
+    ProxyRowId ids[12];
+    const std::size_t count = proxy_rows(ids);
+    if (proxy_screen_open_ && (down & HidNpadButton_B)) {
+        proxy_screen_open_ = false;
+        return true;
+    }
+    if (count == 0) return true;
+    if (proxy_cursor_ >= count) proxy_cursor_ = count - 1;
+    if (down & (HidNpadButton_Down | HidNpadButton_StickLDown)) {
+        proxy_cursor_ = (proxy_cursor_ + 1) % count;
+    }
+    if (down & (HidNpadButton_Up | HidNpadButton_StickLUp)) {
+        proxy_cursor_ = (proxy_cursor_ + count - 1) % count;
+    }
+    const std::size_t row = proxy_cursor_;
+    // X saves from any row: the save row is the last one, often below the
+    // fold, and it is the one press every edit ends with.
+    if (down & HidNpadButton_X) {
+        proxy_save();
+        return true;
+    }
+    if (down & HidNpadButton_A) {
+        proxy_activate(row, 0);
+    } else if (proxy_row_kind(ids[row]) != SettingsRow::Kind::Action) {
+        if (down & HidNpadButton_Right) proxy_activate(row, 1);
+        if (down & HidNpadButton_Left) proxy_activate(row, -1);
+    }
+    // The rows change with the toggle and the type; keep the cursor inside.
+    const std::size_t now_count = proxy_rows(ids);
+    if (proxy_cursor_ >= now_count) proxy_cursor_ = now_count - 1;
+    return true;
+}
+
+void Shell::draw_row_card(float x, float y, float w, float h,
+                          const std::string& label, const std::string& caption,
+                          const std::string& value, SettingsRow::Kind kind,
+                          bool focused) const {
+    d::rounded(x, y, w, h, 10.0f,
+               focused ? t::kOutgoing : t::Color{0x23, 0x25, 0x34, 0xFF});
+    d::ring(x, y, w, h, 10.0f, focused ? 2.0f : 1.0f,
+            focused ? t::kMauve : t::Color{0x30, 0x33, 0x42, 0xFF});
+
+    // ── The right-hand control ──────────────────────────────────────────────
+    const float cy = y + h / 2.0f;
+    float control_x = x + w - 16.0f;
+    if (kind == SettingsRow::Kind::Toggle) {
+        const bool on = value == tr("Вкл", "On");
+        const float tw = 46.0f;
+        const float th = 24.0f;
+        control_x -= tw;
+        d::rounded(control_x, cy - th / 2.0f, tw, th, th / 2.0f,
+                   on ? t::kMauve : t::kSurface1);
+        d::circle(control_x + (on ? tw - th / 2.0f : th / 2.0f), cy, 8.5f,
+                  on ? t::kCrust : t::kSubtext0);
+    } else {
+        const float size = t::type::kMeta;
+        const bool choice = kind == SettingsRow::Kind::Choice;
+        const std::string shown = d::elide(size, value, w * 0.36f);
+        const float value_w = d::measure(size, shown);
+        const float arrow_w = choice ? 16.0f : 0.0f;
+        const float chevron_w = choice ? 0.0f : 14.0f;
+        const float pill_w = value.empty() ? 0.0f
+                                           : value_w + 24.0f + arrow_w * 2.0f;
+        const float pill_h = 28.0f;
+        if (!choice) {
+            // A chevron: this row is a door, not a value.
+            const float vx = control_x - 6.0f;
+            const t::Color ink = focused ? t::kTeal : t::kOverlay0;
+            for (int i = 0; i < 5; ++i) {
+                d::rect(vx - 4.0f + static_cast<float>(i), cy - 5.0f +
+                        static_cast<float>(i), 2.0f, 2.0f, ink);
+                d::rect(vx - 4.0f + static_cast<float>(i), cy + 3.0f -
+                        static_cast<float>(i), 2.0f, 2.0f, ink);
+            }
+            control_x -= chevron_w;
+        }
+        if (pill_w > 0.0f) {
+            control_x -= pill_w;
+            d::rounded(control_x, cy - pill_h / 2.0f, pill_w, pill_h,
+                       pill_h / 2.0f, focused ? t::Color{0x3A, 0x33, 0x63, 0xFF}
+                                              : t::kSurface0);
+            float vx = control_x + 12.0f;
+            if (choice) {
+                // "‹ value ›", drawn: the arrows are what left and right do.
+                const t::Color ink = focused ? t::kTeal : t::kOverlay0;
+                for (int i = 0; i < 4; ++i) {
+                    d::rect(vx + 3.0f - static_cast<float>(i),
+                            cy - 4.0f + static_cast<float>(i), 2.0f, 2.0f, ink);
+                    d::rect(vx + 3.0f - static_cast<float>(i),
+                            cy + 2.0f - static_cast<float>(i), 2.0f, 2.0f, ink);
+                }
+                vx += arrow_w;
+                const float rx = control_x + pill_w - 12.0f - 6.0f;
+                for (int i = 0; i < 4; ++i) {
+                    d::rect(rx + static_cast<float>(i),
+                            cy - 4.0f + static_cast<float>(i), 2.0f, 2.0f, ink);
+                    d::rect(rx + static_cast<float>(i),
+                            cy + 2.0f - static_cast<float>(i), 2.0f, 2.0f, ink);
+                }
+            }
+            d::text(vx, cy - size * 0.68f, size,
+                    focused ? t::kText : t::kSubtext1, shown);
+        }
+    }
+
+    // ── Label and caption, each with room of its own ────────────────────────
+    const float text_x = x + 16.0f;
+    const float text_w = std::max(40.0f, control_x - 16.0f - text_x);
+    if (caption.empty()) {
+        d::text(text_x, cy - t::type::kPreview * 0.68f, t::type::kPreview,
+                t::kText, d::elide(t::type::kPreview, label, text_w));
+    } else {
+        d::text(text_x, y + 9.0f, t::type::kPreview, t::kText,
+                d::elide(t::type::kPreview, label, text_w));
+        d::text(text_x, y + 34.0f, t::type::kLabel,
+                focused ? t::kSubtext1 : t::kOverlay0,
+                d::elide(t::type::kLabel, caption, text_w));
+    }
+}
+
+void Shell::draw_proxy_panel(float x, float y, float w, float h) const {
+    if (!proxy_draft_loaded_) const_cast<Shell*>(this)->proxy_load_draft();
+
+    // ── The state, as a card ────────────────────────────────────────────────
+    const tg3ds::platform::ProxyConfig live = tg3ds::platform::current_proxy();
+    const float card_h = 58.0f;
+    d::rounded(x, y, w, card_h, 12.0f,
+               live.enabled() ? t::Color{0x22, 0x2A, 0x2A, 0xFF}
+                              : t::Color{0x22, 0x24, 0x33, 0xFF});
+    d::ring(x, y, w, card_h, 12.0f, 1.0f,
+            live.enabled() ? t::Color{0x3C, 0x5C, 0x4C, 0xFF} : t::kSurface1);
+    const float dot_cx = x + 26.0f;
+    d::circle(dot_cx, y + card_h / 2.0f, 9.0f,
+              live.enabled() ? t::kGreen : t::kOverlay0);
+    d::circle(dot_cx, y + card_h / 2.0f, 4.0f, t::kCrust);
+    const std::string title =
+        live.enabled()
+            ? std::string{tr("Прокси включён", "Proxy on")} + "  ·  " +
+                  tg3ds::platform::proxy_summary(live)
+            : std::string{tr("Прокси выключен", "Proxy off")};
+    d::text(x + 48.0f, y + 8.0f, t::type::kName, t::kText,
+            d::elide(t::type::kName, title, w - 64.0f));
+    const std::string sub =
+        proxy_dirty_
+            ? tr("Изменения ещё не применены — «Сохранить и переподключиться»",
+                 "Changes not applied yet — use «Save and reconnect»")
+            : (live.enabled()
+                   ? tr("Telegram подключается через этот сервер",
+                        "Telegram connects through this server")
+                   : tr("Прямое подключение к Telegram",
+                        "Direct connection to Telegram"));
+    d::text(x + 48.0f, y + 33.0f, t::type::kLabel,
+            proxy_dirty_ ? t::kYellow : t::kSubtext0,
+            d::elide(t::type::kLabel, sub, w - 64.0f));
+
+    // ── The rows, scrolled to keep the cursor in view ───────────────────────
+    ProxyRowId ids[12];
+    const std::size_t count = proxy_rows(ids);
+    const float rows_top = y + card_h + 12.0f;
+    const float step = kSettingsRowHeight + kSettingsRowGap;
+    const auto visible = static_cast<std::size_t>(
+        std::max(1.0f, (y + h - rows_top + kSettingsRowGap) / step));
+    std::size_t top = std::min(proxy_top_, count > 0 ? count - 1 : 0);
+    const std::size_t cursor = std::min(proxy_cursor_, count - 1);
+    if (cursor < top) top = cursor;
+    if (cursor >= top + visible) top = cursor - visible + 1;
+    if (count > visible && top > count - visible) top = count - visible;
+    if (count <= visible) top = 0;
+    proxy_top_ = top;
+
+    float row_y = rows_top;
+    for (std::size_t i = top; i < count && i < top + visible; ++i) {
+        const ProxyRowId id = ids[i];
+        draw_row_card(x, row_y, w, kSettingsRowHeight, proxy_row_label(id),
+                      proxy_row_caption(id), proxy_row_value(id),
+                      proxy_row_kind(id), i == cursor);
+        touch_region(x, row_y, w, kSettingsRowHeight, Touch::ProxyRow, i);
+        row_y += step;
+    }
+    // More above or below: a small accent tick on the edge.
+    if (top > 0) {
+        d::rounded(x + w / 2.0f - 16.0f, rows_top - 9.0f, 32.0f, 4.0f, 2.0f,
+                   t::kMauve);
+    }
+    if (top + visible < count) {
+        d::rounded(x + w / 2.0f - 16.0f, row_y - kSettingsRowGap + 3.0f, 32.0f,
+                   4.0f, 2.0f, t::kMauve);
+    }
+}
+
+void Shell::draw_proxy_screen() const {
+    const float w = d::width();
+    const float h = d::height() - t::metric::kFooterHeight;
+    d::vgradient(0, 0, w, h, t::kGroundTop, t::kGroundBottom);
+
+    const float head = t::metric::kTopBarHeight + 14.0f;
+    d::rect(0, 0, w, head, t::kCrust);
+    d::rect(0, head - 1.0f, w, 1.0f, t::kSurface1);
+    float hx = t::metric::kPadding;
+    const float cap_w =
+        draw_cap(hx, head / 2.0f, "B", false, t::type::kLabel, 24.0f);
+    touch_region(0, 0, hx + cap_w + 8.0f, head, Touch::ProxyBack);
+    hx += cap_w + 12.0f;
+    d::text(hx, head / 2.0f - t::type::kName * 0.66f, t::type::kName, t::kText,
+            tr("Прокси для входа", "Proxy for sign-in"), d::Face::Bold);
+    const std::string why = tr("Если Telegram недоступен напрямую",
+                               "When Telegram cannot be reached directly");
+    d::text(w - t::metric::kPadding - d::measure(t::type::kMeta, why),
+            head / 2.0f - t::type::kMeta * 0.66f, t::type::kMeta,
+            t::kSubtext0, why);
+
+    const float panel_w = std::min(820.0f, w - 120.0f);
+    draw_proxy_panel((w - panel_w) / 2.0f, head + 22.0f, panel_w,
+                     h - head - 22.0f - 16.0f);
 }
 
 void Shell::draw_about(float x, float y, float w, float h) const {
@@ -3341,31 +3927,53 @@ void Shell::draw_settings() const {
                  t::Color{0x15, 0x17, 0x23, 0xFF});
     d::rect(left_w - 1.0f, head, 1.0f, h - head, t::kSurface1);
     float y = head + 14.0f;
+    const float section_h = 40.0f;
+    const float section_step = std::min(46.0f, (h - head - 28.0f) /
+                                                   static_cast<float>(kSettingsSectionCount));
     for (std::size_t i = 0; i < kSettingsSectionCount; ++i) {
         const bool active = i == settings_section_;
         if (active) {
-            d::rounded(8.0f, y - 4.0f, left_w - 16.0f, 36.0f, 8.0f,
+            d::rounded(8.0f, y, left_w - 16.0f, section_h, 10.0f,
                        t::kOutgoing);
-            d::ring(8.0f, y - 4.0f, left_w - 16.0f, 36.0f, 8.0f, 2.0f,
+            d::ring(8.0f, y, left_w - 16.0f, section_h, 10.0f, 2.0f,
                     t::kMauve);
         }
-        d::text(20.0f, y + 5.0f, t::type::kPreview,
-                active ? t::kText : t::kSubtext1, settings_section_label(i));
-        touch_region(0.0f, y - 4.0f, left_w, 36.0f, Touch::SettingsSection, i);
-        d::text(left_w - 26.0f, y + 5.0f, t::type::kPreview,
-                active ? t::kMauve : t::kOverlay0, ">");
-        y += 40.0f;
+        // The proxy section wears its state, because it is the one a reader
+        // in a blocked network comes looking for.
+        if (i == 1) {
+            const bool on = tg3ds::platform::current_proxy().enabled();
+            d::circle(left_w - 42.0f, y + section_h / 2.0f, 4.5f,
+                      on ? t::kGreen : t::kSurface1);
+        }
+        d::text(22.0f, y + section_h / 2.0f - t::type::kPreview * 0.68f,
+                t::type::kPreview, active ? t::kText : t::kSubtext1,
+                settings_section_label(i));
+        touch_region(0.0f, y, left_w, section_h, Touch::SettingsSection, i);
+        if (active) {
+            const float vx = left_w - 22.0f;
+            const float cy = y + section_h / 2.0f;
+            for (int k = 0; k < 5; ++k) {
+                d::rect(vx - 4.0f + static_cast<float>(k),
+                        cy - 5.0f + static_cast<float>(k), 2.0f, 2.0f, t::kTeal);
+                d::rect(vx - 4.0f + static_cast<float>(k),
+                        cy + 3.0f - static_cast<float>(k), 2.0f, 2.0f, t::kTeal);
+            }
+        }
+        y += section_step;
     }
-    d::text(14.0f, h - 42.0f, t::type::kMeta, t::kOverlay0,
-            tr("Приватность, устройства и папки", "Privacy, devices and folders"));
-    d::text(14.0f, h - 26.0f, t::type::kMeta, t::kOverlay0,
-            tr("пока не реализованы в этом клиенте", "are not implemented in this client yet"));
 
     // ── Right: the rows of the open section ─────────────────────────────────
     const SettingsRow* rows = nullptr;
     const std::size_t count = settings_rows(rows);
     d::text(left_w + t::metric::kPadding, head + 14.0f, t::type::kName,
-            t::kText, settings_section_label(settings_section_));
+            t::kText, settings_section_label(settings_section_), d::Face::Bold);
+
+    if (settings_section_ == 1) {
+        draw_proxy_panel(left_w + t::metric::kPadding, head + 52.0f,
+                         w - left_w - t::metric::kPadding * 2.0f,
+                         h - head - 52.0f - 14.0f);
+        return;
+    }
 
     // About is not a list of rows: three codes and what they encode.
     if (settings_section_ == kSettingsSectionCount - 1) {
@@ -3374,8 +3982,10 @@ void Shell::draw_settings() const {
                    h - head - 56.0f - 30.0f);
         d::text(left_w + t::metric::kPadding, h - 26.0f, t::type::kMeta,
                 t::kOverlay0,
-                tr("Sporegram · Telegram для Nintendo Switch",
-                   "Sporegram · Telegram for Nintendo Switch"));
+                tr("Sporegram · Telegram для Nintendo Switch  ·  приватность, "
+                   "устройства и папки пока не реализованы",
+                   "Sporegram · Telegram for Nintendo Switch  ·  privacy, "
+                   "devices and folders are not implemented yet"));
         return;
     }
 
@@ -3400,7 +4010,7 @@ void Shell::draw_settings() const {
                 t::kSubtext0, line);
         row_y += 26.0f;
     }
-    if (settings_section_ == 3) {
+    if (settings_section_ == 4) {
         const std::int64_t media = model_.media_cache_bytes;
         const std::int64_t dialogs = model_.dialog_cache_bytes;
         const std::int64_t total = std::max<std::int64_t>(1, media + dialogs);
@@ -3422,40 +4032,12 @@ void Shell::draw_settings() const {
         const bool focused = i == settings_cursor_;
         const float row_w = w - left_w - t::metric::kPadding * 2.0f;
         const float row_x = left_w + t::metric::kPadding;
-        d::rounded(row_x, row_y, row_w, kSettingsRowHeight, 8.0f,
-                   focused ? t::kOutgoing : t::kSurface2);
-        d::ring(row_x, row_y, row_w, kSettingsRowHeight, 8.0f,
-                focused ? 2.0f : 1.0f, focused ? t::kMauve : t::kSurface1);
+        draw_row_card(row_x, row_y, row_w, kSettingsRowHeight,
+                      settings_label(i), settings_caption(i),
+                      settings_value(i), rows[i].kind, focused);
         touch_region(row_x, row_y, row_w, kSettingsRowHeight,
                      Touch::SettingsRow, i);
-        d::text(row_x + 14.0f, row_y + 9.0f, t::type::kPreview, t::kText,
-                d::elide(t::type::kPreview, settings_label(i), row_w - 180.0f));
-        d::text(row_x + 14.0f, row_y + 31.0f, t::type::kMeta, t::kOverlay0,
-                d::elide(t::type::kMeta, settings_caption(i), row_w - 180.0f));
-
-        const std::string value = settings_value(i);
-        if (rows[i].kind == SettingsRow::Kind::Toggle) {
-            const bool on = value == tr("Вкл", "On");
-            const float track_x = row_x + row_w - 62.0f;
-            d::rounded(track_x, row_y + 13.0f, 44.0f, 20.0f, 10.0f,
-                       on ? t::kMauve : t::kSurface2);
-            d::circle(track_x + (on ? 32.0f : 12.0f), row_y + 23.0f, 7.0f,
-                      on ? t::kCrust : t::kSubtext0);
-        } else {
-            const float value_w = d::measure(t::type::kPreview, value);
-            d::text(row_x + row_w - 18.0f - value_w, row_y + 15.0f,
-                    t::type::kPreview,
-                    rows[i].kind == SettingsRow::Kind::Action ? t::kMauve
-                                                              : t::kSubtext1,
-                    value);
-            if (rows[i].kind == SettingsRow::Kind::Choice) {
-                d::text(row_x + row_w - 34.0f - value_w, row_y + 15.0f,
-                        t::type::kPreview, t::kOverlay0, "<");
-                d::text(row_x + row_w - 14.0f, row_y + 15.0f,
-                        t::type::kPreview, t::kOverlay0, ">");
-            }
-        }
-        row_y += kSettingsRowHeight + 8.0f;
+        row_y += kSettingsRowHeight + kSettingsRowGap;
     }
 
     // Frame 00 itself, under the gamepad section's own switches: "одна кнопка —
@@ -3465,7 +4047,7 @@ void Shell::draw_settings() const {
     //
     // Where this client departs from the deck, the row says so rather than
     // repeating a binding the deck drew and nothing here implements.
-    if (settings_section_ == 2) {
+    if (settings_section_ == 3) {
         struct Binding {
             const char* key;
             const char* what;
@@ -3497,8 +4079,9 @@ void Shell::draw_settings() const {
                 "unread in the list, a page in a conversation")},
             {"+", tr("Настройки", "Settings"),
              tr("в клавиатуре — форматирование", "formatting, in the keyboard")},
-            {"-", tr("Подсказки кнопок", "Button hints"),
-             tr("в клавиатуре — новая строка", "a new line, in the keyboard")},
+            {"-", tr("Все кнопки", "All buttons"),
+             tr("список кнопок экрана; в клавиатуре — новая строка",
+                "this screen's buttons; a new line, in the keyboard")},
         };
         const float scheme_x = left_w + t::metric::kPadding;
         const float scheme_w = w - left_w - t::metric::kPadding * 2.0f;
@@ -3952,6 +4535,19 @@ void Shell::touch_activate(const TouchRegion& region) {
         case Touch::ViewerPrev: handle_input(HidNpadButton_Left, 0); break;
         case Touch::ViewerNext: handle_input(HidNpadButton_Right, 0); break;
         case Touch::Language: choose_language(region.index == 0); break;
+        case Touch::OpenSettings: settings_open(); break;
+        case Touch::HelpOpen: help_open_ = true; break;
+        case Touch::HelpClose: help_open_ = false; break;
+        case Touch::ProxyRow:
+            proxy_cursor_ = region.index;
+            proxy_activate(region.index, 0);
+            break;
+        case Touch::ProxyOpen:
+            proxy_load_draft();
+            proxy_screen_open_ = true;
+            proxy_cursor_ = 0;
+            break;
+        case Touch::ProxyBack: proxy_screen_open_ = false; break;
         case Touch::LoginAction: handle_input(HidNpadButton_A, 0); break;
         case Touch::ExitYes:
             // The same panel asks three different questions now.
@@ -4460,7 +5056,7 @@ void Shell::draw_chat_menu() const {
     const float panel_h =
         row_h * static_cast<float>(rows) + pad * 2.0f + head_h;
     const float x = 12.0f;
-    const float y = t::metric::kTopBarHeight + t::metric::kBarHeight + 12.0f;
+    const float y = t::metric::kListHeaderHeight + 8.0f;
 
     // The same panel as the message menu, because it is the same gesture on a
     // different thing: Y over whatever has the focus.
@@ -6104,36 +6700,22 @@ void Shell::draw_pin_mark(float x, float cy, t::Color colour) {
 
 void Shell::draw_chat_list(float x, float w) const {
     const float h = d::height() - t::metric::kFooterHeight;
-    // Everything in this pane is measured from under the screen's top bar.
-    const float pane_top = t::metric::kTopBarHeight;
-    const float body_top = pane_top + t::metric::kBarHeight;
+    // The column owns everything from the top of the screen down: its header,
+    // its tabs, then the rows.
+    const float pane_top = 0.0f;
+    const float body_top = t::metric::kListHeaderHeight;
     // A ramp, not a fill. The mockups ground every frame in one and it is the
     // single cheapest thing that stops a dark interface looking unfinished.
     d::vgradient(x, pane_top, w, h - pane_top, t::kMantle,
                  t::Color{0x15, 0x17, 0x23, 0xFF});
-    d::rect(x, pane_top, w, t::metric::kBarHeight, t::kCrust);
-    d::rect(x, body_top - 1.0f, w, 1.0f, t::kSurface1);
+    draw_list_header(x, w);
     // The seam between the two panes, drawn once here rather than twice.
     d::rect(x + w - 1.0f, pane_top, 1.0f, h - pane_top, t::kSurface1);
 
     const bool focused = focus_ == Focus::List;
     if (focused) {
-        d::rect(x, pane_top, t::metric::kFocusRail, h - pane_top, t::kMauve);
+        d::rect(x, body_top, t::metric::kFocusRail, h - body_top, t::kMauve);
     }
-
-    std::string header =
-        model_.connected ? tr("Чаты", "Chats") : tr("Соединение…", "Connecting…");
-    // Inside a folder the pane says which one, so a short list reads as a
-    // folder rather than as chats gone missing.
-    if (model_.connected && folder_ != kNoFolder &&
-        folder_ < model_.dialog_folders.size() &&
-        !model_.dialog_folders[folder_].title.empty()) {
-        header = model_.dialog_folders[folder_].title;
-    }
-    const float header_cy = pane_top + t::metric::kBarHeight / 2.0f;
-    d::text(x + t::metric::kPadding + t::metric::kFocusRail,
-            header_cy - t::type::kTitle * 0.66f, t::type::kTitle,
-            model_.connected ? t::kText : t::kSubtext0, header);
 
     d::push_clip(x, body_top, w, h - body_top);
 
@@ -6161,20 +6743,29 @@ void Shell::draw_chat_list(float x, float w) const {
         touch_region(x, y, w, row_h, Touch::Dialog, index);
 
         if (selected) {
-            // Frame 01's selected row: a lifted ground, an accent ring, and a
-            // short bar standing at the left edge inside it. The ring is what
-            // carries across a room — a fill one step off the list's own
-            // colour does not.
+            // The selected row: a lifted ground and an accent ring while the
+            // list has the focus; a quieter fill when the conversation has it,
+            // so the open chat stays findable without competing.
             const float sel_x = x + 6.0f;
             const float sel_w = w - 12.0f;
-            d::rounded(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 8.0f,
-                       focused ? t::kOutgoing : t::kSurface2);
+            d::rounded(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 10.0f,
+                       focused ? t::kOutgoing : t::kSurface0);
             if (focused) {
-                d::ring(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 8.0f, 2.0f,
+                d::ring(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 10.0f, 2.0f,
                         t::kMauve);
-                d::rounded(sel_x + 3.0f, y + 16.0f, 3.0f, row_h - 32.0f, 1.5f,
+            } else {
+                d::rounded(sel_x, y + 14.0f, 3.0f, row_h - 28.0f, 1.5f,
                            t::kMauve);
             }
+        } else if (index + 1 < model_.dialogs.size() && index + 1 != cursor_) {
+            // A hairline between rows, inset to the text column, which is what
+            // lets a denser list still read as separate rows.
+            d::rect(x + t::metric::kPadding + t::metric::kAvatarRadius * 2.0f +
+                        13.0f,
+                    y + row_h - 1.0f,
+                    w - t::metric::kPadding * 2.0f -
+                        t::metric::kAvatarRadius * 2.0f - 13.0f,
+                    1.0f, t::Color{0x2A, 0x2D, 0x3B, 0xFF});
         }
 
         const float avatar_cx = x + t::metric::kPadding + t::metric::kAvatarRadius;
@@ -6201,8 +6792,8 @@ void Shell::draw_chat_list(float x, float w) const {
 
         const float text_x = avatar_cx + t::metric::kAvatarRadius + 13.0f;
         const float right_edge = x + w - t::metric::kPadding;
-        const float name_y = y + 13.0f;
-        const float preview_y = y + 40.0f;
+        const float name_y = y + 11.0f;
+        const float preview_y = y + 37.0f;
         float text_w = right_edge - text_x;
         float preview_w = text_w;
 
@@ -6212,9 +6803,41 @@ void Shell::draw_chat_list(float x, float w) const {
         // read for.
         if (!dialog.time.empty()) {
             const float time_w = d::measure(t::type::kMeta, dialog.time);
+            const bool fresh = dialog.unread > 0 && !muted;
             d::text(right_edge - time_w, name_y + 2.0f, t::type::kMeta,
-                    selected ? t::kSubtext1 : t::kOverlay0, dialog.time);
+                    fresh ? t::kBlue : (selected ? t::kSubtext1 : t::kOverlay0),
+                    dialog.time);
             text_w -= time_w + 10.0f;
+            // How far our own last message got, beside its time, the way every
+            // Telegram client marks it: a clock while it is local, a tick once
+            // the server has it, red when it failed.
+            if (dialog.preview_outgoing && !dialog.preview.empty()) {
+                const float tick_x = right_edge - time_w - 18.0f;
+                const float tick_cy = name_y + 2.0f + t::type::kMeta * 0.55f;
+                if (dialog.preview_state == tg3ds::MessageState::Failed) {
+                    d::circle(tick_x + 6.0f, tick_cy, 6.0f, t::kRed);
+                    d::rect(tick_x + 5.0f, tick_cy - 4.0f, 2.0f, 5.0f, t::kCrust);
+                    d::rect(tick_x + 5.0f, tick_cy + 2.0f, 2.0f, 2.0f, t::kCrust);
+                } else if (dialog.preview_state ==
+                           tg3ds::MessageState::Confirmed) {
+                    for (int i = 0; i < 4; ++i) {
+                        d::rect(tick_x + 1.0f + static_cast<float>(i),
+                                tick_cy - 1.0f + static_cast<float>(i), 2.0f,
+                                2.0f, t::kMauve);
+                    }
+                    for (int i = 0; i < 7; ++i) {
+                        d::rect(tick_x + 4.0f + static_cast<float>(i),
+                                tick_cy + 2.0f - static_cast<float>(i), 2.0f,
+                                2.0f, t::kMauve);
+                    }
+                } else {
+                    d::ring_circle(tick_x + 6.0f, tick_cy, 5.5f, 1.5f,
+                                   t::kYellow);
+                    d::rect(tick_x + 5.5f, tick_cy - 3.0f, 1.5f, 3.5f,
+                            t::kYellow);
+                }
+                text_w -= 20.0f;
+            }
         }
 
         // The unread badge takes its room out of the preview's, not out of the
@@ -6310,25 +6933,82 @@ void Shell::draw_chat_list(float x, float w) const {
     // over. One change of value says where the buttons are going to act better
     // than any caption does, and it costs a single rectangle.
     if (!focused && model_.chat_open) {
-        d::rect(x, pane_top, w, h - pane_top, t::kScrim);
+        d::rect(x, body_top, w - 1.0f, h - body_top, t::kScrim);
     }
 }
 
 void Shell::draw_conversation(float x, float w) const {
     const float h = d::height() - t::metric::kFooterHeight;
-    // Everything in this pane is measured from under the screen's top bar.
-    const float pane_top = t::metric::kTopBarHeight;
+    // The pane starts at the top of the screen; its header is the first band.
+    const float pane_top = 0.0f;
+    const float bar_h = t::metric::kPaneHeaderHeight;
     d::vgradient(x, pane_top, w, h - pane_top, t::kGroundTop, t::kGroundBottom);
-    d::rect(x, pane_top, w, t::metric::kBarHeight, t::kCrust);
-    d::rect(x, pane_top + t::metric::kBarHeight - 1.0f, w, 1.0f, t::kSurface1);
-
-    const bool focused = focus_ == Focus::Conversation;
-    if (focused) {
-        d::rect(x, pane_top, t::metric::kFocusRail, h - pane_top, t::kMauve);
-    }
 
     const bool open = model_.chat_open &&
                       model_.selected_dialog < model_.dialogs.size();
+    const bool focused = focus_ == Focus::Conversation;
+
+    if (!open) {
+        // Nothing open: no header pretending to be one, just the corner status
+        // and a friendly empty state with the three keys that matter.
+        draw_status_corner(x + w - t::metric::kPadding, bar_h / 2.0f);
+        const float body_bottom = h - t::metric::kComposeHeight;
+        const float cx = x + w / 2.0f;
+        const float cy = (bar_h + body_bottom) / 2.0f - 40.0f;
+        const float r = 46.0f;
+        d::circle(cx, cy - 40.0f, r + 10.0f,
+                  t::Color{t::kMauve.r, t::kMauve.g, t::kMauve.b, 0x14});
+        d::circle(cx, cy - 40.0f, r, t::kOutgoing);
+        d::ring_circle(cx, cy - 40.0f, r, 3.0f, t::kMauve);
+        d::text(cx - d::measure(44.0f, "S", d::Face::Bold) / 2.0f,
+                cy - 40.0f - 44.0f * 0.68f, 44.0f, t::kTeal, "S", d::Face::Bold);
+
+        const std::string title = tr("Выберите чат", "Choose a chat");
+        d::text(cx - d::measure(t::type::kTitle, title, d::Face::Bold) / 2.0f,
+                cy + 22.0f, t::type::kTitle, t::kText, title, d::Face::Bold);
+        const std::string sub =
+            model_.connected
+                ? tr("Переписка откроется здесь", "The conversation opens here")
+                : tr("Ждём соединения с Telegram…",
+                     "Waiting for Telegram to connect…");
+        d::text(cx - d::measure(t::type::kPreview, sub) / 2.0f, cy + 56.0f,
+                t::type::kPreview, t::kSubtext0, sub);
+
+        struct Tip {
+            const char* key;
+            const char* what;
+        };
+        const Tip kTips[] = {
+            {"A", tr("открыть чат", "open a chat")},
+            {"L/R", tr("разделы", "sections")},
+            {"+", tr("настройки и прокси", "settings and proxy")},
+            {"-", tr("все кнопки", "all buttons")},
+        };
+        float total = 0.0f;
+        for (const Tip& tip : kTips) {
+            total += cap_width(tip.key, t::type::kLabel) * 26.0f /
+                         t::metric::kKeyCapHeight +
+                     8.0f + d::measure(t::type::kMeta, tip.what) + 22.0f;
+        }
+        total -= 22.0f;
+        float tx = cx - total / 2.0f;
+        const float tip_cy = cy + 112.0f;
+        for (const Tip& tip : kTips) {
+            tx += draw_cap(tx, tip_cy, tip.key, false, t::type::kLabel, 26.0f) +
+                  8.0f;
+            d::text(tx, tip_cy - t::type::kMeta * 0.66f, t::type::kMeta,
+                    t::kSubtext0, tip.what);
+            tx += d::measure(t::type::kMeta, tip.what) + 22.0f;
+        }
+        return;
+    }
+
+    d::rect(x, pane_top, w, bar_h, t::kCrust);
+    d::rect(x, pane_top + bar_h - 1.0f, w, 1.0f, t::kSurface1);
+    if (focused) {
+        d::rect(x, bar_h, t::metric::kFocusRail, h - bar_h, t::kMauve);
+    }
+
     // Inside a forum the topic is what the reader is in; the group's name is
     // one step back and already on the row they came through.
     std::string title = std::string{"Sporegram"};
@@ -6339,7 +7019,7 @@ void Shell::draw_conversation(float x, float w) const {
         }
     }
 
-    const float head_cy = pane_top + t::metric::kBarHeight / 2.0f;
+    const float head_cy = pane_top + bar_h / 2.0f;
     float head_x = x + t::metric::kPadding + t::metric::kFocusRail;
 
     // Frame 02 opens this header with the button that leaves it. B means back
@@ -6353,7 +7033,7 @@ void Shell::draw_conversation(float x, float w) const {
         // with a name and nothing else reads as a page title rather than as a
         // conversation with somebody.
         const tg3ds::Dialog& chat = model_.dialogs[model_.selected_dialog];
-        const float face = 17.0f;
+        const float face = 19.0f;
         d::circle(head_x + face, head_cy, face, avatar_color(chat.id));
         const tg3ds::AvatarKey key{model_.account_id, chat.id, chat.photo.id};
         if (!(chat.photo.known && key.valid() &&
@@ -6371,7 +7051,9 @@ void Shell::draw_conversation(float x, float w) const {
     // never says which button it answers to, and on a console that is the
     // whole question. It is touch and the chat menu, so the square says so in
     // as many words rather than leaving the reader to guess.
-    float head_right = x + w - t::metric::kPadding;
+    // The console's clock and charge, small, in the far corner.
+    float head_right = draw_status_corner(x + w - t::metric::kPadding, head_cy) -
+                       18.0f;
     if (open &&
         model_.dialogs[model_.selected_dialog].kind ==
             tg3ds::DialogKind::Direct) {
@@ -6398,8 +7080,7 @@ void Shell::draw_conversation(float x, float w) const {
         d::rect(cx - r * 0.24f, head_cy - r * 0.08f, r * 0.5f, 3.0f, ink);
         d::text(box_x + side, head_cy - t::type::kLabel * 0.66f,
                 t::type::kLabel, ink, word);
-        touch_region(box_x, pane_top, box_w, t::metric::kBarHeight,
-                     Touch::CallStart);
+        touch_region(box_x, pane_top, box_w, bar_h, Touch::CallStart);
         head_right = box_x - 12.0f;
     }
 
@@ -6419,26 +7100,27 @@ void Shell::draw_conversation(float x, float w) const {
                 open ? t::kText : t::kSubtext0,
                 d::elide(t::type::kTitle, title, name_w));
     } else {
-        d::text(head_x, head_cy - t::type::kName * 0.95f, t::type::kName,
-                t::kText, d::elide(t::type::kName, title, name_w));
-        d::text(head_x, head_cy + 2.0f, t::type::kLabel, t::kSubtext0,
-                d::elide(t::type::kLabel, kind_line, name_w));
+        d::text(head_x, head_cy - t::type::kName * 1.05f, t::type::kName,
+                t::kText, d::elide(t::type::kName, title, name_w, d::Face::Bold),
+                d::Face::Bold);
+        const bool online = !model_.active_presence.empty() &&
+                            !(model_.forum_open &&
+                              !model_.active_topic_title.empty());
+        const std::string second =
+            online ? model_.active_presence : kind_line;
+        d::text(head_x, head_cy + 4.0f, t::type::kMeta,
+                online ? t::kBlue : t::kSubtext0,
+                d::elide(t::type::kMeta, second, name_w));
     }
 
     // The photo binding used to be spelled out here. It is not any more: the
     // hint bar along the bottom says it on every screen now, and saying it
     // twice made the header noisy.
 
-    const float body_top = pane_top + t::metric::kBarHeight;
+    const float body_top = pane_top + bar_h;
     const float body_bottom = h - t::metric::kComposeHeight;
 
-    if (!open) {
-        const std::string hint =
-            tr("Выберите чат слева", "Choose a chat on the left");
-        d::text(x + (w - d::measure(t::type::kPreview, hint)) / 2.0f,
-                (body_top + body_bottom) / 2.0f, t::type::kPreview, t::kOverlay0,
-                hint);
-    } else {
+    {
         d::push_clip(x, body_top, w, body_bottom - body_top);
 
         const Layout lay = layout();
@@ -7346,9 +8028,12 @@ void Shell::draw_sticker_picker() const {
 void Shell::draw_topic_list(float x, float w) const {
     const float h = d::height() - t::metric::kFooterHeight;
     // Everything in this pane is measured from under the screen's top bar.
-    const float pane_top = t::metric::kTopBarHeight;
+    const float pane_top = 0.0f;
     d::rect(x, pane_top, w, h - pane_top, t::kBase);
-    d::rect(x, pane_top, w, t::metric::kBarHeight, t::kCrust);
+    d::rect(x, pane_top, w, t::metric::kPaneHeaderHeight, t::kCrust);
+    d::rect(x, t::metric::kPaneHeaderHeight - 1.0f, w, 1.0f, t::kSurface1);
+    draw_status_corner(x + w - t::metric::kPadding,
+                       t::metric::kPaneHeaderHeight / 2.0f);
 
     if (focus_ == Focus::Conversation) {
         d::rect(x, pane_top, t::metric::kFocusRail, h - pane_top, t::kMauve);
@@ -7359,12 +8044,13 @@ void Shell::draw_topic_list(float x, float w) const {
             ? model_.dialogs[model_.selected_dialog].title
             : std::string{"Темы"};
     d::text(x + t::metric::kPadding + t::metric::kFocusRail,
-            pane_top + (t::metric::kBarHeight - t::type::kTitle) / 2.0f,
+            pane_top + (t::metric::kPaneHeaderHeight - t::type::kTitle) / 2.0f -
+                2.0f,
             t::type::kTitle, t::kText,
             d::elide(t::type::kTitle, title, w * 0.55f));
 
     // The bindings are on the hint bar along the bottom now.
-    const float top = pane_top + t::metric::kBarHeight;
+    const float top = pane_top + t::metric::kPaneHeaderHeight;
     d::push_clip(x, top, w, h - top);
 
     const float row_h = t::metric::kRowHeight;
@@ -7767,56 +8453,123 @@ void Shell::cycle_section(int delta) {
     go_to_section(static_cast<std::size_t>(next));
 }
 
-void Shell::draw_top_bar() const {
-    const float w = d::width();
-    const float bar = t::metric::kTopBarHeight;
-    d::rect(0, 0, w, bar, t::kCrust);
-    d::rect(0, bar - 1.0f, w, 1.0f, t::kSurface1);
-
-    const float cy = bar / 2.0f;
-    float x = t::metric::kPadding;
-
-    // The mark, as the mockups open every frame: a ring with the app's initial
-    // in it, then the name. A word alone at the top left is a label; a mark
-    // beside it is a product.
-    const float mark = 22.0f;
-    d::ring_circle(x + mark / 2.0f, cy, mark / 2.0f, 2.0f, t::kMauve);
-    d::text(x + (mark - d::measure(t::type::kMeta, "S", d::Face::Bold)) / 2.0f,
-            cy - t::type::kMeta * 0.66f, t::type::kMeta, t::kMauve, "S",
-            d::Face::Bold);
-    x += mark + 10.0f;
-    // With one account this says the product; with two it says which of them
-    // you are in. Inside the application that is the more useful fact — the
-    // name of the program is on the login screen, in hbmenu and on the mark
-    // just to the left, while "which account is this" had no answer anywhere
-    // outside the settings.
-    std::size_t taken = 0;
-    for (const AccountSlot& slot : account_list_) {
-        if (slot.used) ++taken;
+float Shell::draw_status_corner(float right, float cy) {
+    // The console's own status, small: the clock and the charge. It used to
+    // own a third of a full-width bar; here it is a corner of the
+    // conversation's header and asks for nothing more.
+    float x = right;
+    const std::string charge = battery_charge();
+    if (!charge.empty()) {
+        const float pct_w = d::measure(t::type::kLabel, charge);
+        x -= pct_w;
+        d::text(x, cy - t::type::kLabel * 0.66f, t::type::kLabel, t::kSubtext0,
+                charge);
+        // A battery, drawn: a body, a nub and a fill in proportion.
+        const float bw = 20.0f;
+        const float bh = 10.0f;
+        x -= bw + 8.0f;
+        d::ring(x, cy - bh / 2.0f, bw, bh, 2.5f, 1.5f, t::kOverlay0);
+        d::rect(x + bw, cy - 2.5f, 2.0f, 5.0f, t::kOverlay0);
+        const int percent = std::atoi(charge.c_str());
+        const float fill = std::max(0.0f, std::min(1.0f, percent / 100.0f));
+        d::rect(x + 3.0f, cy - bh / 2.0f + 3.0f, (bw - 6.0f) * fill, bh - 6.0f,
+                percent <= 15 ? t::kRed : t::kSubtext0);
+        x -= 12.0f;
     }
-    const std::string brand =
-        taken > 1 && !model_.account_name.empty()
-            ? d::elide(t::type::kName, model_.account_name, 200.0f,
-                       d::Face::Bold)
-            : std::string{"Sporegram"};
-    d::text(x, cy - t::type::kName * 0.66f, t::type::kName, t::kText, brand,
+    const std::string clock = wall_clock();
+    if (!clock.empty()) {
+        const float clock_w = d::measure(t::type::kMeta, clock);
+        x -= clock_w;
+        d::text(x, cy - t::type::kMeta * 0.66f, t::type::kMeta, t::kSubtext1,
+                clock);
+    }
+    return x;
+}
+
+void Shell::draw_list_header(float x, float w) const {
+    const float band = t::metric::kPaneHeaderHeight;
+    const float strip = t::metric::kTabStripHeight;
+    d::rect(x, 0.0f, w, band + strip, t::kCrust);
+    d::rect(x, band + strip - 1.0f, w, 1.0f, t::kSurface1);
+
+    // ── Who, and whether the line is up ─────────────────────────────────────
+    const float pad = t::metric::kPadding + t::metric::kFocusRail;
+    const float mark = 34.0f;
+    const float mark_cx = x + pad + mark / 2.0f;
+    const float mark_cy = band / 2.0f;
+    d::circle(mark_cx, mark_cy, mark / 2.0f, t::kOutgoing);
+    d::ring_circle(mark_cx, mark_cy, mark / 2.0f, 2.0f, t::kMauve);
+    d::text(mark_cx - d::measure(t::type::kName, "S", d::Face::Bold) / 2.0f,
+            mark_cy - t::type::kName * 0.68f, t::type::kName, t::kTeal, "S",
             d::Face::Bold);
-    x += d::measure(t::type::kName, brand, d::Face::Bold) + 26.0f;
 
-    // The bumper caps that bracket the strip, in the one shape this interface
-    // uses for a button everywhere else.
-    const auto cap = [&](const char* key, float at) {
-        return at + draw_cap(at, cy, key, false, t::type::kLabel, 22.0f);
-    };
+    // The "+" pill on the right: the settings, said where the eye already is.
+    const std::string gear = tr("Настройки", "Settings");
+    const float pill_h = 28.0f;
+    const float gear_w = d::measure(t::type::kLabel, gear);
+    const float pill_w = 22.0f + 8.0f + gear_w + 14.0f;
+    const float pill_x = x + w - t::metric::kPadding - pill_w;
+    const float pill_y = mark_cy - pill_h / 2.0f;
+    d::rounded(pill_x, pill_y, pill_w, pill_h, pill_h / 2.0f, t::kSurface2);
+    d::ring(pill_x, pill_y, pill_w, pill_h, pill_h / 2.0f, 1.0f, t::kSurface1);
+    draw_cap(pill_x + 4.0f, mark_cy, "+", false, t::type::kLabel, 22.0f);
+    d::text(pill_x + 4.0f + 22.0f + 8.0f, mark_cy - t::type::kLabel * 0.66f,
+            t::type::kLabel, t::kSubtext1, gear);
+    touch_region(pill_x, 0.0f, pill_w + t::metric::kPadding, band,
+                 Touch::OpenSettings);
 
-    x = cap("L", x) + 10.0f;
-    // Four sections, the archive — which is a section as far as anyone reading
-    // this bar is concerned — and then the account's own folders, in Telegram's
-    // order. The right-hand cap is pushed off the screen by a long strip, so
-    // the chips are cut off where the clock begins rather than drawn under it.
-    const float strip_end = w - t::metric::kPadding - 150.0f;
+    const float text_x = x + pad + mark + 12.0f;
+    const float text_w = pill_x - 12.0f - text_x;
+    // With one account the product; with several, which of them this is —
+    // and once the account has a name, the name is the more useful answer.
+    const std::string who = model_.account_name.empty()
+                                ? std::string{"Sporegram"}
+                                : model_.account_name;
+    d::text(text_x, mark_cy - 21.0f, t::type::kName, t::kText,
+            d::elide(t::type::kName, who, text_w, d::Face::Bold),
+            d::Face::Bold);
+
+    const bool via_proxy = tg3ds::platform::current_proxy().enabled();
+    std::string state;
+    t::Color dot = t::kYellow;
+    if (model_.connected) {
+        state = via_proxy ? tr("Подключено · через прокси",
+                               "Connected · via proxy")
+                          : tr("Подключено", "Connected");
+        dot = t::kGreen;
+    } else if (model_.phase == tg3ds::AppPhase::NetworkUnavailable) {
+        state = tr("Нет сети", "No network");
+        dot = t::kRed;
+    } else {
+        state = via_proxy ? tr("Подключение через прокси…",
+                               "Connecting via proxy…")
+                          : tr("Подключение…", "Connecting…");
+    }
+    if (folder_ != kNoFolder && folder_ < model_.dialog_folders.size() &&
+        !model_.dialog_folders[folder_].title.empty()) {
+        state += "  ·  " + model_.dialog_folders[folder_].title;
+    }
+    d::circle(text_x + 4.0f, mark_cy + 12.0f, 4.0f, dot);
+    d::text(text_x + 14.0f, mark_cy + 12.0f - t::type::kLabel * 0.7f,
+            t::type::kLabel, t::kSubtext0,
+            d::elide(t::type::kLabel, state, text_w - 14.0f));
+
+    // ── The section tabs, bracketed by the bumpers that move along them ─────
+    const float cy = band + strip / 2.0f - 1.0f;
+    const float cap_h = 22.0f;
+    const float left_cap_x = x + t::metric::kPadding;
+    const float l_w = draw_cap(left_cap_x, cy, "L", false, t::type::kLabel, cap_h);
+    const float r_w = cap_width("R", t::type::kLabel) * cap_h /
+                      t::metric::kKeyCapHeight;
+    const float right_cap_x = x + w - t::metric::kPadding - r_w;
+    draw_cap(right_cap_x, cy, "R", false, t::type::kLabel, cap_h);
+
+    const float strip_x = left_cap_x + l_w + 8.0f;
+    const float strip_end = right_cap_x - 8.0f;
     const std::size_t here = section_position();
     const std::size_t chips = strip_length();
+    const float tab_pad = 10.0f;
+    const float size = t::type::kMeta;
 
     std::vector<std::string> labels(chips);
     std::vector<float> widths(chips, 0.0f);
@@ -7829,66 +8582,42 @@ void Shell::draw_top_bar() const {
             const tg3ds::AppModel::DialogFolder& folder =
                 model_.dialog_folders[i - kSectionCount - 1];
             labels[i] = folder.title.empty() ? tr("Папка", "Folder")
-                                             : folder.title;
+                                              : folder.title;
         }
-        widths[i] = d::measure(t::type::kPreview, labels[i]) +
-                    t::metric::kChipPadX * 2.0f + 6.0f;
+        widths[i] = d::measure(size, labels[i]) + tab_pad * 2.0f;
     }
 
-    // Enough folders and the strip is longer than the bar. It scrolls by the
-    // smallest amount that keeps the chip you are on in view, so the strip
-    // holds still while you move about within it.
+    // Scroll by the least that keeps the active tab in view; a small fade
+    // mark on either side says there is more.
     std::size_t first = 0;
     float run = 0.0f;
-    for (std::size_t i = 0; i <= here && i < chips; ++i) run += widths[i];
-    while (first < here && x + run > strip_end) run -= widths[first++];
-    if (first > 0) {
-        d::text(x, (bar - t::type::kPreview) / 2.0f, t::type::kPreview,
-                t::kOverlay0, "<");
-        x += d::measure(t::type::kPreview, "<") + 6.0f;
+    for (std::size_t i = 0; i <= here && i < chips; ++i) run += widths[i] + 2.0f;
+    while (first < here && strip_x + run > strip_end) {
+        run -= widths[first++] + 2.0f;
     }
-
+    float tx = strip_x;
+    d::push_clip(strip_x - 2.0f, band, strip_end - strip_x + 4.0f, strip);
     for (std::size_t i = first; i < chips; ++i) {
-        const std::string& label = labels[i];
-        const float chip_w = widths[i] - 6.0f;
-        if (x + chip_w > strip_end) {
-            d::text(x, (bar - t::type::kPreview) / 2.0f, t::type::kPreview,
-                    t::kOverlay0, ">");
-            x += d::measure(t::type::kPreview, ">") + 6.0f;
-            break;
-        }
+        const float tab_w = widths[i];
+        if (tx >= strip_end) break;
         const bool active = i == here;
+        const float tab_h = 26.0f;
+        const float tab_y = cy - tab_h / 2.0f;
         if (active) {
-            // The accent as an outline and a tint, never a flood — the
-            // mockups' own rule about this palette. A true ring now, so the
-            // chip keeps the bar's own colour inside it rather than carrying a
-            // second panel colour around.
-            const float chip_y = (bar - t::metric::kChipHeight) / 2.0f;
-            d::rounded(x, chip_y, chip_w, t::metric::kChipHeight, 6.0f,
-                       t::kOutgoing);
-            d::ring(x, chip_y, chip_w, t::metric::kChipHeight, 6.0f, 2.0f,
-                    t::kMauve);
+            d::rounded(tx, tab_y, tab_w, tab_h, tab_h / 2.0f, t::kOutgoing);
+            d::ring(tx, tab_y, tab_w, tab_h, tab_h / 2.0f, 1.5f, t::kMauve);
         }
-        d::text(x + t::metric::kChipPadX, cy - t::type::kPreview * 0.66f,
-                t::type::kPreview, active ? t::kText : t::kSubtext0, label);
-        // The chip carries its **position** in the strip, not a section value:
-        // the archive has no `DialogSection` of its own.
-        touch_region(x, 0.0f, chip_w, bar, Touch::Section, i);
-        x += chip_w + 6.0f;
+        d::text(tx + tab_pad, cy - size * 0.68f, size,
+                active ? t::kText : t::kSubtext0, labels[i]);
+        touch_region(tx, band, tab_w, strip, Touch::Section, i);
+        tx += tab_w + 2.0f;
     }
-    x = cap("R", x);
-
-    // The console's status, flushed right as the mockups have it.
-    std::string status = wall_clock();
-    const std::string charge = battery_charge();
-    if (!charge.empty()) {
-        if (!status.empty()) status += "   ";
-        status += charge;
+    d::pop_clip();
+    if (first > 0) {
+        d::rect(strip_x - 4.0f, cy - 6.0f, 2.0f, 12.0f, t::kMauve);
     }
-    if (!status.empty()) {
-        d::text(w - t::metric::kPadding - d::measure(t::type::kMeta, status),
-                (bar - t::type::kMeta) / 2.0f, t::type::kMeta, t::kSubtext0,
-                status);
+    if (tx > strip_end) {
+        d::rect(strip_end + 2.0f, cy - 6.0f, 2.0f, 12.0f, t::kMauve);
     }
 }
 
@@ -8074,17 +8803,146 @@ void Shell::draw_exit_confirm() const {
     }
 }
 
+void Shell::emit_hints(std::vector<Hint>& primary, std::vector<Hint>& secondary,
+                       const Hint* left, std::size_t left_count,
+                       const Hint* right, std::size_t right_count) {
+    for (std::size_t i = 0; i < left_count; ++i) primary.push_back(left[i]);
+    for (std::size_t i = 0; i < right_count; ++i) secondary.push_back(right[i]);
+}
+
+bool Shell::help_available() const {
+    if (locked_ || passcode_stage_ != 0) return false;
+    if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) return false;
+    // Minus already means something on these: a new line, the caption, quit.
+    if (composer_.open() || album_open_) return false;
+    if (proxy_screen_open_) return true;
+    if (showing_login() || showing_startup()) return false;
+    return true;
+}
+
 void Shell::draw_footer() const {
+    std::vector<Hint> primary;
+    std::vector<Hint> secondary;
+    footer_hints(primary, secondary);
+    const bool help = help_available();
+
     if (!hints_visible_) {
-        // Hiding the bar hid the only thing that said how to bring it back:
-        // "− Подсказки" was written in the bar itself. One cap stays in the
-        // corner, which is the smallest mark that keeps frame 00's rule — not
-        // one state without a caption at the bottom of the screen.
+        // Hiding the bar must not hide the way back to it: one cap stays in
+        // the corner, and minus still opens the full list.
         const float cy = d::height() - 18.0f;
         draw_cap(d::width() - t::metric::kPadding - 22.0f, cy, "-", false,
                  t::type::kLabel, 22.0f);
+        if (help) {
+            touch_region(d::width() - 60.0f, d::height() - 40.0f, 60.0f, 40.0f,
+                         Touch::HelpOpen);
+        }
         return;
     }
+    if (!help) {
+        // Screens where minus is taken keep their whole bar, as before.
+        draw_hint_bar(primary.data(), primary.size(), secondary.data(),
+                      secondary.size());
+        return;
+    }
+    // At most four: the ones that do this screen's work first, then the most
+    // useful navigation, and on the right a single way to all the rest.
+    constexpr std::size_t kShown = 4;
+    std::vector<Hint> shown;
+    for (const Hint& hint : primary) {
+        if (shown.size() < kShown) shown.push_back(hint);
+    }
+    for (const Hint& hint : secondary) {
+        if (shown.size() < kShown && primary.size() < 3) shown.push_back(hint);
+    }
+    const Hint kMore[] = {{"-", tr("Все кнопки", "All buttons")}};
+    draw_hint_bar(shown.data(), shown.size(), kMore, 1);
+    const float w = d::width();
+    const float top = d::height() - t::metric::kFooterHeight;
+    const float more_w = cap_width("-", t::type::kHint) + t::metric::kCapGap +
+                         d::measure(t::type::kHint, kMore[0].caption) + 24.0f;
+    touch_region(w - t::metric::kPadding - more_w, top, more_w + 16.0f,
+                 t::metric::kFooterHeight, Touch::HelpOpen);
+}
+
+void Shell::draw_help() const {
+    std::vector<Hint> primary;
+    std::vector<Hint> secondary;
+    footer_hints(primary, secondary);
+    // Everywhere minus opens this, it also closes it.
+    secondary.push_back({"-", tr("Закрыть этот список", "Close this list")});
+
+    const float w = d::width();
+    const float h = d::height();
+    d::rect(0, 0, w, h, t::Color{0x0B, 0x0C, 0x13, 0xC8});
+    touch_region(0, 0, w, h, Touch::HelpClose);
+
+    // Two columns, and they mean something: what this screen does on the
+    // left, how to move about on the right.
+    const bool two = !primary.empty();
+    const std::size_t rows = std::max(primary.size(), secondary.size());
+    const float row_h = 40.0f;
+    const float col_w = 330.0f;
+    const float pad = 28.0f;
+    const float panel_w = two ? col_w * 2.0f + pad * 3.0f : col_w + pad * 2.0f;
+    const float head_h = 84.0f;
+    const float kicker_h = 26.0f;
+    const float panel_h =
+        head_h + kicker_h + row_h * static_cast<float>(rows) + 58.0f;
+    const float x = (w - panel_w) / 2.0f;
+    const float y = std::max(12.0f, (h - panel_h) / 2.0f);
+
+    d::rounded(x - 4.0f, y - 2.0f, panel_w + 8.0f, panel_h + 10.0f, 18.0f,
+               t::Color{0x00, 0x00, 0x00, 0x66});
+    d::rounded(x, y, panel_w, panel_h, 14.0f, t::kCrust);
+    d::ring(x, y, panel_w, panel_h, 14.0f, 1.0f, t::kSurface1);
+
+    d::text(x + pad, y + 18.0f, t::type::kTitle, t::kText,
+            tr("Кнопки", "Buttons"), d::Face::Bold);
+    d::text(x + pad, y + 50.0f, t::type::kMeta, t::kSubtext0,
+            tr("Что делает каждая кнопка на этом экране",
+               "What each button does on this screen"));
+    d::rect(x + pad, y + head_h - 6.0f, panel_w - pad * 2.0f, 1.0f,
+            t::kSurface1);
+
+    const auto column = [&](const std::vector<Hint>& list, float cx,
+                            const char* kicker) {
+        d::text(cx, y + head_h + 4.0f, t::type::kLabel, t::kOverlay0, kicker,
+                d::Face::Bold);
+        float cap_col = 0.0f;
+        for (const Hint& hint : list) {
+            cap_col = std::max(cap_col, cap_width(hint.key, t::type::kMeta) *
+                                            28.0f / t::metric::kKeyCapHeight);
+        }
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const float cy = y + head_h + kicker_h + row_h * static_cast<float>(i) +
+                             row_h / 2.0f;
+            const Hint& hint = list[i];
+            draw_cap(cx, cy, hint.key, hint.accent, t::type::kMeta, 28.0f);
+            const float text_x = cx + cap_col + 14.0f;
+            d::text(text_x, cy - t::type::kPreview * 0.66f, t::type::kPreview,
+                    hint.accent ? t::kText : t::kSubtext1,
+                    d::elide(t::type::kPreview, hint.caption,
+                             cx + col_w - text_x));
+        }
+    };
+    if (two) {
+        column(primary, x + pad, tr("НА ЭТОМ ЭКРАНЕ", "ON THIS SCREEN"));
+        d::rect(x + pad + col_w + pad / 2.0f, y + head_h + 4.0f, 1.0f,
+                kicker_h + row_h * static_cast<float>(rows) - 8.0f,
+                t::kSurface1);
+        column(secondary, x + pad * 2.0f + col_w,
+               tr("НАВИГАЦИЯ", "NAVIGATION"));
+    } else {
+        column(secondary, x + pad, tr("НАВИГАЦИЯ", "NAVIGATION"));
+    }
+
+    const std::string close = tr("B или −  —  закрыть", "B or −  —  close");
+    d::text(x + (panel_w - d::measure(t::type::kMeta, close)) / 2.0f,
+            y + panel_h - 34.0f, t::type::kMeta, t::kOverlay0, close);
+}
+
+void Shell::footer_hints(std::vector<Hint>& primary,
+                         std::vector<Hint>& secondary) const {
     if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) {
         const Hint kLeft[] = {
             {"A",
@@ -8095,14 +8953,14 @@ void Shell::draw_footer() const {
              true},
             {"B", delete_chat_confirm_ ? tr("Отмена", "Cancel")
                                        : tr("Остаться", "Stay")}};
-        draw_hint_bar(kLeft, 2, nullptr, 0);
+        emit_hints(primary, secondary, kLeft, 2, nullptr, 0);
         return;
     }
     if (composer_.open()) {
         if (composer_.formatting()) {
             const Hint kLeft[] = {{"A", tr("Применить", "Apply"), true},
                                              {"B", tr("Отмена", "Cancel")}};
-            draw_hint_bar(kLeft, 2, nullptr, 0);
+            emit_hints(primary, secondary, kLeft, 2, nullptr, 0);
             return;
         }
         if (composer_.emoji_sheet()) {
@@ -8112,7 +8970,7 @@ void Shell::draw_footer() const {
                                               {"B", tr("Вернуться к буквам", "Back to letters")}};
             const Hint kRight[] = {{"L/R", tr("Вкладка", "Tab")},
                                               {"ZL/ZR", tr("Категория", "Category")}};
-            draw_hint_bar(kSheet, 4, kRight, 2);
+            emit_hints(primary, secondary, kSheet, 4, kRight, 2);
             return;
         }
         const Hint kLeft[] = {
@@ -8135,9 +8993,9 @@ void Shell::draw_footer() const {
                                           {"-", tr("Новая строка", "New line")},
                                           {"L стик", tr("Курсор", "Cursor")}};
         if (composer_.has_selection()) {
-            draw_hint_bar(kLeft, 5, kSel, 4);
+            emit_hints(primary, secondary, kLeft, 5, kSel, 4);
         } else {
-            draw_hint_bar(kLeft, 5, kPlain, 3);
+            emit_hints(primary, secondary, kLeft, 5, kPlain, 3);
         }
         return;
     }
@@ -8146,12 +9004,12 @@ void Shell::draw_footer() const {
         const Hint kLeft[] = {{"A", tr("Поставить", "React"), true},
                               {"B", tr("Отмена", "Cancel")}};
         const Hint kRight[] = {{"< >", tr("Выбор", "Choose")}};
-        draw_hint_bar(kLeft, 2, kRight, 1);
+        emit_hints(primary, secondary, kLeft, 2, kRight, 1);
         return;
     }
     if (link_open_) {
         const Hint kQr[] = {{"B", tr("Закрыть", "Close")}};
-        draw_hint_bar(kQr, 1, nullptr, 0);
+        emit_hints(primary, secondary, kQr, 1, nullptr, 0);
         return;
     }
     if (forward_open_) {
@@ -8161,7 +9019,7 @@ void Shell::draw_footer() const {
                                         : tr("Скрыть имя", "Hide sender")},
                               {"B", tr("Отмена", "Cancel")}};
         const Hint kRight[] = {{"↑↓", tr("Чат", "Chat")}};
-        draw_hint_bar(kLeft, 3, kRight, 1);
+        emit_hints(primary, secondary, kLeft, 3, kRight, 1);
         return;
     }
     if (profile_open_) {
@@ -8170,14 +9028,26 @@ void Shell::draw_footer() const {
             {"A", tr("Позвонить", "Call"), true},
             {"Y", tr("Звук", "Sound")},
             {"B", tr("Назад", "Back")}};
-        draw_hint_bar(kLeft, 3, nullptr, 0);
+        emit_hints(primary, secondary, kLeft, 3, nullptr, 0);
         return;
     }
     if (chat_menu_open_) {
         const Hint kLeft[] = {{"A", tr("Выполнить", "Run"), true},
                               {"B", tr("Отмена", "Cancel")}};
         const Hint kRight[] = {{"↑↓", tr("Пункт", "Row")}};
-        draw_hint_bar(kLeft, 2, kRight, 1);
+        emit_hints(primary, secondary, kLeft, 2, kRight, 1);
+        return;
+    }
+    if (proxy_screen_open_ || (settings_open_ && settings_section_ == 1)) {
+        const Hint kLeft[] = {{"A", tr("Изменить", "Change"), true},
+                              {"X", tr("Сохранить", "Save"), true},
+                              {"B", proxy_screen_open_ ? tr("Ко входу", "To sign-in")
+                                                       : tr("К чатам", "To chats")}};
+        const Hint kRight[] = {{"< >", tr("Значение", "Value")},
+                               {"↑↓", tr("Строка", "Row")},
+                               {"L/R", tr("Соседний раздел", "Next section")}};
+        emit_hints(primary, secondary, kLeft, 3, kRight,
+                   proxy_screen_open_ ? 2u : 3u);
         return;
     }
     if (settings_open_) {
@@ -8189,7 +9059,7 @@ void Shell::draw_footer() const {
                                    {"B", tr("К чатам", "To chats")}};
             const Hint kAboutRight[] = {
                 {"L/R", tr("Соседний раздел", "Next section")}};
-            draw_hint_bar(kAbout, 2, kAboutRight, 1);
+            emit_hints(primary, secondary, kAbout, 2, kAboutRight, 1);
             return;
         }
         const Hint kLeft[] = {{"A", tr("Изменить", "Change"), true},
@@ -8197,7 +9067,7 @@ void Shell::draw_footer() const {
         const Hint kRight[] = {{"L/R", tr("Соседний раздел", "Next section")},
                                           {"< >", tr("Значение", "Value")},
                                           {"↑↓", tr("Строка", "Row")}};
-        draw_hint_bar(kLeft, 2, kRight, 3);
+        emit_hints(primary, secondary, kLeft, 2, kRight, 3);
         return;
     }
     if (album_open_) {
@@ -8208,7 +9078,7 @@ void Shell::draw_footer() const {
         const Hint kRight[] = {{"L/R", tr("Игра", "Game")},
                                           {"ZL/ZR", tr("Вид", "Kind")},
                                           {"-", tr("Подпись", "Caption")}};
-        draw_hint_bar(kLeft, 4, kRight, 3);
+        emit_hints(primary, secondary, kLeft, 4, kRight, 3);
         return;
     }
 
@@ -8244,13 +9114,13 @@ void Shell::draw_footer() const {
         const Hint* right = premium ? kRightPremium : kRight;
         const std::size_t right_count = premium ? 1u : 2u;
         if (listing) {
-            draw_hint_bar(kPack, 2, right, right_count);
+            emit_hints(primary, secondary, kPack, 2, right, right_count);
         } else if (premium) {
-            draw_hint_bar(kPremium, 3, right, right_count);
+            emit_hints(primary, secondary, kPremium, 3, right, right_count);
         } else if (picker_in_pack_) {
-            draw_hint_bar(kInPack, 4, right, right_count);
+            emit_hints(primary, secondary, kInPack, 4, right, right_count);
         } else {
-            draw_hint_bar(kSticker, 4, right, right_count);
+            emit_hints(primary, secondary, kSticker, 4, right, right_count);
         }
         return;
     }
@@ -8266,7 +9136,7 @@ void Shell::draw_footer() const {
                 {"B", tr("Закрыть", "Close")}};
             const Hint kClipRight[] = {{"L/R", tr("−10 / +10 с", "−10 / +10 s")},
                                        {"< >", tr("Другое медиа", "Other media")}};
-            draw_hint_bar(kClip, 3, kClipRight, 2);
+            emit_hints(primary, secondary, kClip, 3, kClipRight, 2);
             return;
         }
         const Hint kLeft[] = {{"Y", tr("Действия", "Actions"), true},
@@ -8274,16 +9144,15 @@ void Shell::draw_footer() const {
         // "Фото" was true when this viewer only ever held one; it takes clips
         // now, and the arrows step through both.
         const Hint kRight[] = {{"< >", tr("Другое медиа", "Other media")}};
-        draw_hint_bar(kLeft, 2, kRight, 1);
+        emit_hints(primary, secondary, kLeft, 2, kRight, 1);
         return;
     }
     if (showing_topics()) {
         const Hint kLeft[] = {{"A", tr("Открыть тему", "Open topic"), true},
                                          {"B", tr("К чатам", "To chats")}};
         const Hint kRight[] = {{"↑↓", tr("Тема", "Topic")},
-                                          {"L/R", tr("Разделы", "Sections")},
-                                          {"-", tr("Подсказки", "Hints")}};
-        draw_hint_bar(kLeft, 2, kRight, 3);
+                                          {"L/R", tr("Разделы", "Sections")}};
+        emit_hints(primary, secondary, kLeft, 2, kRight, 2);
         return;
     }
     if (focus_ == Focus::List) {
@@ -8296,9 +9165,8 @@ void Shell::draw_footer() const {
                                          {"B", tr("Выйти", "Quit")}};
         const Hint kRight[] = {{"↑↓", tr("Чат", "Chat")},
                                           {"L/R", tr("Разделы", "Sections")},
-                                          {"ZL/ZR", tr("Непрочитанное", "Unread")},
-                                          {"-", tr("Подсказки", "Hints")}};
-        draw_hint_bar(kLeft, 5, kRight, 4);
+                                          {"ZL/ZR", tr("Непрочитанное", "Unread")}};
+        emit_hints(primary, secondary, kLeft, 5, kRight, 3);
         return;
     }
 
@@ -8307,13 +9175,12 @@ void Shell::draw_footer() const {
     // nothing is worse than none.
     const Hint kRight[] = {{"↑↓", tr("Сообщение", "Message")},
                                       {"ZL/ZR", tr("Страница", "Page")},
-                                      {"←", tr("К чатам", "To chats")},
-                                      {"-", tr("Подсказки", "Hints")}};
+                                      {"←", tr("К чатам", "To chats")}};
     if (actions_open_) {
         const Hint kMenu[] = {{"A", tr("Выполнить", "Run"), true},
                                          {"B", tr("Отмена", "Cancel")}};
         const Hint kMenuRight[] = {{"↑↓", tr("Пункт", "Row")}};
-        draw_hint_bar(kMenu, 2, kMenuRight, 1);
+        emit_hints(primary, secondary, kMenu, 2, kMenuRight, 1);
         return;
     }
     // Frame 02's own list, and it no longer depends on what is focused: A
@@ -8334,12 +9201,12 @@ void Shell::draw_footer() const {
     if (voice_open_) {
         const Hint kVoice[] = {{"A", tr("Отправить", "Send"), true},
                                {"B", tr("Отмена", "Cancel")}};
-        draw_hint_bar(kVoice, 2, nullptr, 0);
+        emit_hints(primary, secondary, kVoice, 2, nullptr, 0);
         return;
     }
     if (transcript_open_) {
         const Hint kText[] = {{"B", tr("Закрыть", "Close")}};
-        draw_hint_bar(kText, 1, nullptr, 0);
+        emit_hints(primary, secondary, kText, 1, nullptr, 0);
         return;
     }
     if (showing_call()) {
@@ -8347,26 +9214,26 @@ void Shell::draw_footer() const {
         // perform, and with the incoming case having its own two answers.
         if (!model_.call.active()) {
             const Hint kDone[] = {{"A/B", tr("Закрыть", "Close"), true}};
-            draw_hint_bar(kDone, 1, nullptr, 0);
+            emit_hints(primary, secondary, kDone, 1, nullptr, 0);
             return;
         }
         if (model_.call.phase == tg3ds::calls::CallPhase::Incoming) {
             const Hint kRing[] = {{"A", tr("Ответить", "Answer"), true},
                                   {"B", tr("Отклонить", "Decline")}};
-            draw_hint_bar(kRing, 2, nullptr, 0);
+            emit_hints(primary, secondary, kRing, 2, nullptr, 0);
             return;
         }
         const Hint kCall[] = {{"A", tr("Переключить", "Toggle"), true},
                               {"B", tr("Свернуть звонок в чат",
                                        "Put the call away")}};
         const Hint kCallRight[] = {{"< >", tr("Выбор", "Choose")}};
-        draw_hint_bar(kCall, 2, kCallRight, 1);
+        emit_hints(primary, secondary, kCall, 2, kCallRight, 1);
         return;
     }
     if (model_.can_compose) {
-        draw_hint_bar(kWrite, 5, kRight, 4);
+        emit_hints(primary, secondary, kWrite, 5, kRight, 3);
     } else {
-        draw_hint_bar(kReadOnly, 2, kRight, 4);
+        emit_hints(primary, secondary, kReadOnly, 2, kRight, 3);
     }
 }
 
@@ -8463,7 +9330,8 @@ void Shell::draw_api_setup(float qr_x, float qr_top, float qr_side) const {
             t::type::kMeta, t::kOverlay0, why);
 
     const std::string leave =
-        tr("+ или -  —  выйти из приложения", "+ or -  —  quit the application");
+        tr("Y  —  настроить прокси      + или -  —  выйти из приложения",
+           "Y  —  set up a proxy      + or -  —  quit the application");
     d::text((w - d::measure(t::type::kMeta, leave)) / 2.0f, h - 30.0f,
             t::type::kMeta, t::kOverlay0, leave);
 }
@@ -8521,6 +9389,40 @@ void Shell::draw_login() const {
         chip_x -= 10.0f + cap_width("L/R", t::type::kLabel);
         draw_cap(chip_x, chip_y + chip_h / 2.0f, "L/R", false, t::type::kLabel,
                  24.0f);
+    }
+
+    // The proxy, top left, opposite the language: the other thing a reader
+    // may need before a sign-in can even begin. The button says what is set,
+    // so a failing login can be traced to it at a glance.
+    {
+        const float bh = 34.0f;
+        const float by = 12.0f;
+        const float bx = t::metric::kPadding;
+        const bool on = tg3ds::platform::current_proxy().enabled();
+        const std::string label = tr("Прокси", "Proxy");
+        const tg3ds::platform::ProxyConfig live = tg3ds::platform::current_proxy();
+        const std::string state = on ? tg3ds::platform::proxy_summary(live)
+                                     : std::string{tr("без прокси", "no proxy")};
+        const float cap = 24.0f;
+        const float label_w = d::measure(t::type::kPreview, label, d::Face::Bold);
+        const float state_w =
+            std::min(d::measure(t::type::kMeta, state), w * 0.30f);
+        const float bw = 8.0f + cap + 10.0f + label_w + 12.0f + 10.0f + 12.0f +
+                         state_w + 16.0f;
+        d::rounded(bx, by, bw, bh, bh / 2.0f, t::kSurface2);
+        d::ring(bx, by, bw, bh, bh / 2.0f, 1.5f, on ? t::kGreen : t::kMauve);
+        float cx = bx + 8.0f;
+        cx += draw_cap(cx, by + bh / 2.0f, "Y", true, t::type::kLabel, cap) +
+              10.0f;
+        d::text(cx, by + bh / 2.0f - t::type::kPreview * 0.68f, t::type::kPreview,
+                t::kText, label, d::Face::Bold);
+        cx += label_w + 12.0f;
+        d::circle(cx + 4.0f, by + bh / 2.0f, 4.0f, on ? t::kGreen : t::kOverlay0);
+        cx += 22.0f;
+        d::text(cx, by + bh / 2.0f - t::type::kMeta * 0.66f, t::type::kMeta,
+                on ? t::kSubtext1 : t::kSubtext0,
+                d::elide(t::type::kMeta, state, state_w));
+        touch_region(bx, by, bw, bh, Touch::ProxyOpen);
     }
 
     const float qr_top = h * 0.20f;
@@ -8608,7 +9510,8 @@ void Shell::draw_login() const {
     // "Ни одного состояния без подписи внизу" — and until now this screen had
     // no way out written on it, or in fact at all.
     const std::string leave =
-        tr("+ или -  —  выйти из приложения", "+ or -  —  quit the application");
+        tr("Y  —  настроить прокси      + или -  —  выйти из приложения",
+           "Y  —  set up a proxy      + or -  —  quit the application");
     d::text((w - d::measure(t::type::kMeta, leave)) / 2.0f, h - 28.0f,
             t::type::kMeta, t::kOverlay0, leave);
 }
@@ -8636,8 +9539,19 @@ void Shell::draw() const {
     }
         return;
     }
+    if (proxy_screen_open_) {
+        draw_proxy_screen();
+        draw_notice();
+        draw_footer();
+        if (help_open_) draw_help();
+        if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) {
+            draw_exit_confirm();
+        }
+        return;
+    }
     if (showing_login() || showing_startup()) {
         draw_login();
+        draw_notice();
         // Drawn here as well as at the end of draw(): this branch returns
         // first, so without it the exit question was asked and never shown —
         // the buttons worked and looked dead.
@@ -8650,12 +9564,14 @@ void Shell::draw() const {
         draw_link();
         draw_notice();
         draw_footer();
+        if (help_open_) draw_help();
         return;
     }
     if (forward_open_) {
         draw_forward();
         draw_notice();
         draw_footer();
+        if (help_open_) draw_help();
         if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) {
         draw_exit_confirm();
     }
@@ -8665,6 +9581,7 @@ void Shell::draw() const {
         draw_profile();
         draw_notice();
         draw_footer();
+        if (help_open_) draw_help();
         if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) {
         draw_exit_confirm();
     }
@@ -8674,6 +9591,7 @@ void Shell::draw() const {
         draw_settings();
         draw_notice();
         draw_footer();
+        if (help_open_) draw_help();
         if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) {
         draw_exit_confirm();
     }
@@ -8683,10 +9601,10 @@ void Shell::draw() const {
         draw_album();
         draw_notice();
         draw_footer();
+        if (help_open_) draw_help();
         return;
     }
     const float w = d::width();
-    draw_top_bar();
     const float list_w = std::round(w * t::metric::kListPaneFraction);
     draw_chat_list(0.0f, list_w);
     if (showing_topics()) {
@@ -8720,6 +9638,7 @@ void Shell::draw() const {
     if (voice_open_) draw_voice();
     if (transcript_open_) draw_transcript();
     if (showing_call()) draw_call();
+    if (help_open_) draw_help();
     // Last of all: it is a question about everything underneath it.
     if (exit_confirm_ || logout_confirm_ || delete_chat_confirm_) {
         draw_exit_confirm();

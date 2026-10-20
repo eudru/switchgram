@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "tg3ds/client_config.hpp"
 #include "tg3ds/mtproto/envelope.hpp"
 #include "tg3ds/mtproto/message_container.hpp"
 #include "tg3ds/mtproto/tl.hpp"
@@ -72,7 +73,9 @@ bool Connection::start(std::string& error) {
     enqueue_raw(abridged_preamble());
     connect_started_us_ = platform::monotonic_time_microseconds();
     const platform::IoStatus status = socket_.begin_connect_ipv4(
-        session_.server_address, session_.port, error);
+        session_.server_address, session_.port, error,
+        client_config::kUseTestEnvironment ? session_.dc_id + 10000
+                                           : session_.dc_id);
     if (status == platform::IoStatus::Error) {
         phase_ = ConnectionPhase::Failed;
         return false;

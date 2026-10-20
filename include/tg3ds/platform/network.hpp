@@ -64,17 +64,23 @@ enum class IoStatus {
     Error,
 };
 
+class ProxyTransport;
+
 class TcpSocket {
 public:
     struct ConnectState;
 
-    TcpSocket() = default;
+    TcpSocket();  // out of line: ProxyTransport is incomplete here
     TcpSocket(const TcpSocket&) = delete;
     TcpSocket& operator=(const TcpSocket&) = delete;
     ~TcpSocket();
 
+    // When a proxy is configured (platform/proxy.hpp, read at this call) the
+    // socket connects to the proxy instead and poll_connect drives its
+    // handshake; send_some/receive_some keep carrying the plain 0xef +
+    // abridged stream either way. dc_id is required only by MTProto proxies.
     IoStatus begin_connect_ipv4(const std::string& address, std::uint16_t port,
-                                std::string& error);
+                                std::string& error, std::int32_t dc_id = 0);
     // Direct blocking connector retained for isolated native tools. The app's
     // auth and live transports use begin_connect_ipv4 so Home/sleep/exit can
     // cancel an in-progress connection.
@@ -99,6 +105,11 @@ private:
     // cancellable worker owns only a shared state object; TcpSocket closes its
     // in-progress descriptor and joins it before the socket runtime exits.
     std::shared_ptr<ConnectState> connect_state_;
+    // Present while connecting through / talking to a proxy.
+    std::unique_ptr<ProxyTransport> proxy_;
+    bool proxy_handshaking_ = false;
+    bool tcp_established_ = false;
+    IoStatus drive_proxy_handshake(std::string& error);
 #ifdef __3DS__
     std::thread connect_thread_;
 #endif

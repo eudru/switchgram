@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "tg3ds/model.hpp"
+#include "tg3ds/platform/proxy.hpp"
 #include "tg3ds/ui/event.hpp"
 #include "composer.hpp"
 #include "strings.hpp"
@@ -78,6 +79,10 @@ class Shell {
     void complete_action(const tg3ds::ui::UiAction& action, bool accepted);
     void draw() const;
     bool should_exit() const { return exit_requested_; }
+    // True when the shell ended the frame loop to rebuild the controller on
+    // the same account — after the proxy changed during sign-in, when there
+    // is no live session for a plain Reconnect to act on.
+    bool restart_requested() const { return restart_requested_; }
 
     // Which account this run is for, and how many slots there are. The entry
     // point owns the directories and the switching; the shell only names them
@@ -198,6 +203,12 @@ class Shell {
         ViewerNext,
         Language,     // the login screen's Русский / English
         LoginAction,  // start, refresh the code, enter the password
+        OpenSettings, // the "+" pill in the chat list's header
+        HelpOpen,     // the footer's "− Все кнопки"
+        HelpClose,    // anywhere on the button overlay
+        ProxyRow,     // index: a row of the proxy editor
+        ProxyOpen,    // the login screen's "Y Прокси" button
+        ProxyBack,    // the standalone proxy editor's back cap
     };
     struct TouchRegion {
         float x = 0.0f;
@@ -229,9 +240,13 @@ class Shell {
     bool showing_startup() const;
     void draw_login() const;
 
-    // The bar across the top of everything: the name, the chat sections with
-    // their L and R key caps, and the console's clock and battery.
-    void draw_top_bar() const;
+    // The chat column's own header: who is signed in, the connection state,
+    // and under it the section tabs with their L and R key caps. There is no
+    // bar across the whole screen any more — the panes start at the top.
+    void draw_list_header(float x, float w) const;
+    // The console's clock and battery, small, flushed right against `right`.
+    // Answers the x it ended at on the left.
+    static float draw_status_corner(float right, float cy);
     void cycle_section(int delta);
     // The strip is the four sections, then the archive, then the account's own
     // folders; this is the position of whichever is showing, and the way to any
@@ -302,6 +317,23 @@ class Shell {
         // button without reading every caption in the bar.
         bool accent = false;
     };
+    // Every binding of the screen in front of the reader, in two groups: the
+    // ones that do this screen's work (`primary`, drawn first) and the ones
+    // that navigate. The footer shows the first few primaries; the "Кнопки"
+    // overlay behind minus shows them all. One list per context, so the two
+    // can never disagree.
+    void footer_hints(std::vector<Hint>& primary,
+                      std::vector<Hint>& secondary) const;
+    static void emit_hints(std::vector<Hint>& primary,
+                           std::vector<Hint>& secondary, const Hint* left,
+                           std::size_t left_count, const Hint* right,
+                           std::size_t right_count);
+    // Whether minus is free to open the overlay on this screen. The composer
+    // gives it to a new line, the album to the caption and the login screen to
+    // quitting, so those keep the full bar instead.
+    bool help_available() const;
+    void draw_help() const;
+    bool help_open_ = false;
     // The message menu's own input, shared by the conversation and the media
     // viewer. True when it consumed the press.
     bool actions_menu_input(std::uint64_t down);
@@ -674,8 +706,49 @@ class Shell {
     std::int64_t sticker_download_ = 0;
     std::vector<std::int64_t> sticker_asked_;
 
+    // ── Proxy ──────────────────────────────────────────────────────────────
+    //
+    // A draft edited in place, applied only by the save row: the transport
+    // keeps the route it was opened with, so half-typed settings must never
+    // reach set_proxy. The same editor is a settings section and, before
+    // there is an account, a screen of its own reached from the login.
+    enum class ProxyRowId { Enabled, Type, Host, Port, Username, Password,
+                            Secret, PasteLink, LoadFile, Save };
+    std::size_t proxy_rows(ProxyRowId* out) const;
+    std::string proxy_row_label(ProxyRowId id) const;
+    std::string proxy_row_caption(ProxyRowId id) const;
+    std::string proxy_row_value(ProxyRowId id) const;
+    SettingsRow::Kind proxy_row_kind(ProxyRowId id) const;
+    void proxy_activate(std::size_t row, int delta);
+    void proxy_load_draft();
+    void proxy_save();
+    bool proxy_input(std::uint64_t down);
+    // The status card and the rows, inside the rectangle given; shared by the
+    // settings section and the standalone screen.
+    void draw_proxy_panel(float x, float y, float w, float h) const;
+    void draw_proxy_screen() const;
+    // One settings-style row: label, caption under it, value on the right.
+    void draw_row_card(float x, float y, float w, float h,
+                       const std::string& label, const std::string& caption,
+                       const std::string& value, SettingsRow::Kind kind,
+                       bool focused) const;
+    std::string proxy_status_line() const;
+    tg3ds::platform::ProxyConfig proxy_draft_;
+    // The type is remembered separately from on/off, so switching the proxy
+    // off and on again does not forget what kind it was.
+    tg3ds::platform::ProxyType proxy_draft_type_ =
+        tg3ds::platform::ProxyType::MtProto;
+    bool proxy_draft_on_ = false;
+    bool proxy_draft_loaded_ = false;
+    bool proxy_dirty_ = false;
+    std::size_t proxy_cursor_ = 0;
+    mutable std::size_t proxy_top_ = 0;
+    bool proxy_screen_open_ = false;
+    bool restart_requested_ = false;
+
     // ── Settings (frames 06-13) ─────────────────────────────────────────────
     bool settings_open_ = false;
+    mutable std::size_t settings_top_ = 0;
     std::size_t settings_section_ = 0;
     std::size_t settings_cursor_ = 0;
     tg3ds::ui::UiPreferences preferences_;

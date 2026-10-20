@@ -556,7 +556,8 @@ void vgradient(float x, float y, float w, float h, theme::Color top,
                                 mix(top.b, bottom.b), mix(top.a, bottom.a)};
         // Half a unit of overlap: with a fractional scale two abutting bands
         // can otherwise round to rows that leave the ground showing between.
-        rect(x, y + band * static_cast<float>(i), w, band + 0.5f, step);
+        rect(x, y + band * static_cast<float>(i), w,
+             i + 1 < kBands ? band + 1.0f : band, step);
     }
 }
 

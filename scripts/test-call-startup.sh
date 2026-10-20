@@ -15,7 +15,7 @@ if [[ -n "${CALL_STARTUP_OBJECTS_DIR:-}" ]]; then
     OBJECTS+=("$object")
   done
 else
-  for file in "$ROOT"/source/calls/*.cpp "$ROOT/source/platform/network.cpp" "$ROOT/source/mtproto/crypto.cpp" "$ROOT/source/mtproto/tl.cpp" "$ROOT/source/mtproto/tl_walker.cpp" "$ROOT/source/mtproto/compression.cpp"; do
+  for file in "$ROOT"/source/calls/*.cpp "$ROOT/source/platform/network.cpp" "$ROOT/source/platform/proxy.cpp" "$ROOT/source/mtproto/crypto.cpp" "$ROOT/source/mtproto/tl.cpp" "$ROOT/source/mtproto/tl_walker.cpp" "$ROOT/source/mtproto/compression.cpp"; do
     case "$(basename "$file")" in call_device.cpp|call_worker.cpp|call_audio.cpp) continue;; esac
     object="$BUILD/$(basename "$file" .cpp).o"
     c++ "${BASE[@]}" -c "$file" -o "$object"

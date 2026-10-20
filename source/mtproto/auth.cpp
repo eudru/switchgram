@@ -1222,7 +1222,12 @@ bool do_auth_key_exchange(const std::string& address, std::uint16_t port,
     // The socket's native 3DS connect worker uses the same blocking socket
     // path that works on hardware, but publishes its descriptor so cancelling
     // this outer auth worker can interrupt Home/sleep/exit immediately.
-    platform::IoStatus status = socket.begin_connect_ipv4(address, port, error);
+    // An MTProto proxy routes by DC id; test DCs are addressed as id+10000,
+    // matching the dc field of p_q_inner_data below.
+    const std::int32_t route_dc =
+        client_config::kUseTestEnvironment ? dc_id + 10000 : dc_id;
+    platform::IoStatus status =
+        socket.begin_connect_ipv4(address, port, error, route_dc);
     const std::int64_t connect_deadline = monotonic_milliseconds() + 15000;
     while (status == platform::IoStatus::WouldBlock) {
         if (cancellation_requested(cancelled, error)) {

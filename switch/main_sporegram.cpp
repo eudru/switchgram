@@ -33,6 +33,7 @@
 #include "ui/sound.hpp"
 #include "ui/video.hpp"
 #include "ui/shell.hpp"
+#include "tg3ds/platform/proxy.hpp"
 #include "ui/theme.hpp"
 
 namespace {
@@ -431,6 +432,22 @@ int main(int, char**) {
     // not the account, so they are read once and outlive every account switch.
     const bool api_configured = load_api_credentials();
 
+    // The proxy, shared by every account and read before the first
+    // controller exists: in a network where Telegram is blocked the very first
+    // connection — the sign-in — already needs it. The settings screen writes
+    // the same file.
+    {
+        tg3ds::platform::ProxyConfig proxy;
+        if (tg3ds::platform::load_proxy_file("sdmc:/switch/sporegram/proxy.txt",
+                                             proxy)) {
+            tg3ds::platform::set_proxy(proxy);
+            sporegram::log::line("proxy: " +
+                                 tg3ds::platform::proxy_summary(proxy));
+        } else {
+            sporegram::log::line("proxy: none");
+        }
+    }
+
     // One account at a time. Switching ends the inner loop, destroys the
     // controller — which closes its MTProto session and flushes its state —
     // and builds a new one against the other account's directory. Two live
@@ -698,6 +715,11 @@ int main(int, char**) {
             shell.requested_account() != active_account) {
             active_account = shell.requested_account();
             write_active_account(active_account);
+            switching = true;
+        } else if (shell.restart_requested()) {
+            // The proxy changed during sign-in: the same account, a fresh
+            // controller, and a first connection over the new route.
+            sporegram::log::line("restarting the controller for the proxy");
             switching = true;
         }
     } catch (const std::exception& failure) {

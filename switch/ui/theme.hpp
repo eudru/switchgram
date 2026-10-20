@@ -105,19 +105,26 @@ constexpr std::size_t kAvatarCount = sizeof(kAvatar) / sizeof(kAvatar[0]);
 
 namespace metric {
 
-// The chat list takes under a third, as it does on a desktop: wide enough for a
-// name and a preview line, narrow enough that the conversation keeps the room.
-constexpr float kListPaneFraction = 0.30f;
+// A little over a third since the redesign: the column carries its own
+// header (who, connection state) and the section tabs, which used to sit in a
+// full-width bar above both panes.
+constexpr float kListPaneFraction = 0.35f;
 
-// The one bar across the whole screen: the name, the chat sections, and the
-// console's own status. The mockups put the sections here rather than inside
-// the chat column, and they are right to — four labels with their L and R key
-// caps do not fit a third of the screen.
+// The full-screen views (settings, album, profile, forward…) open with a head
+// of kTopBarHeight + 14. The two panes no longer have a global bar above them —
+// each pane's header starts at y = 0.
 constexpr float kTopBarHeight = 44.0f;
 constexpr float kChipPadX = 17.0f;      // inside a section chip
 constexpr float kChipHeight = 28.0f;
 
-constexpr float kBarHeight = 52.0f;     // top bar of each pane
+constexpr float kBarHeight = 52.0f;     // legacy pane bar
+
+// The redesigned pane headers. Both panes share the first band, so the hairline
+// under it runs straight across the screen; the list adds its section tabs in
+// a second band underneath.
+constexpr float kPaneHeaderHeight = 60.0f;
+constexpr float kTabStripHeight = 40.0f;
+constexpr float kListHeaderHeight = kPaneHeaderHeight + kTabStripHeight;
 constexpr float kComposeHeight = 64.0f; // input row under the conversation
 
 // The button-hint bar across the bottom. The mockups make this a rule rather
@@ -139,9 +146,9 @@ constexpr float kKeyCapPadX = 11.0f;    // inside a pill cap — L/R, ZL/ZR, ↑
 constexpr float kCapGap = 9.0f;         // between a cap and its caption
 constexpr float kHintGap = 22.0f;       // between one hint and the next
 
-constexpr float kRowHeight = 74.0f;     // one chat in the list
+constexpr float kRowHeight = 68.0f;     // one chat in the list
 constexpr float kRowPadding = 12.0f;
-constexpr float kAvatarRadius = 25.0f;
+constexpr float kAvatarRadius = 23.0f;
 
 constexpr float kBubblePaddingX = 15.0f;
 constexpr float kBubblePaddingY = 10.0f;

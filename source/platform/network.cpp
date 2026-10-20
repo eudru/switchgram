@@ -1,5 +1,8 @@
 #include "tg3ds/platform/network.hpp"
 
+#include "proxy_transport.hpp"
+#include "tg3ds/platform/proxy.hpp"
+
 #include <array>
 #include <atomic>
 #include <cctype>
@@ -631,13 +634,45 @@ bool NetworkRuntime::synchronize_clock(std::int64_t timeout_ms,
 #endif
 }
 
+TcpSocket::TcpSocket() = default;
+
 TcpSocket::~TcpSocket() { close(); }
 
 IoStatus TcpSocket::begin_connect_ipv4(const std::string& address,
                                        std::uint16_t port,
-                                       std::string& error) {
+                                       std::string& error,
+                                       std::int32_t dc_id) {
     close();
     error.clear();
+
+    // The proxy is sampled once per connection: changing it mid-flight would
+    // leave this socket speaking one protocol to a different peer.
+    std::string target_address = address;
+    std::uint16_t target_port = port;
+    const ProxyConfig proxy = current_proxy();
+    if (proxy.enabled()) {
+        proxy_ = ProxyTransport::create(proxy, address, port, dc_id, error);
+        if (!proxy_) {
+            if (error.empty()) error = "proxy settings are invalid";
+            return IoStatus::Error;
+        }
+        std::uint32_t proxy_ip = 0;
+        if (!resolve_proxy_ipv4(proxy.host, proxy_ip, error)) {
+            proxy_.reset();
+            return IoStatus::Error;
+        }
+        char text[INET_ADDRSTRLEN]{};
+        in_addr parsed{};
+        parsed.s_addr = proxy_ip;
+        if (inet_ntop(AF_INET, &parsed, text, sizeof(text)) == nullptr) {
+            proxy_.reset();
+            error = "proxy address is invalid";
+            return IoStatus::Error;
+        }
+        target_address = text;
+        target_port = proxy.port;
+        proxy_handshaking_ = true;
+    }
 
 #ifdef __3DS__
     // Use the same blocking getaddrinfo/socket/connect sequence as mbedTLS,
@@ -646,7 +681,8 @@ IoStatus TcpSocket::begin_connect_ipv4(const std::string& address,
     const auto state = std::make_shared<ConnectState>();
     connect_state_ = state;
     connecting_ = true;
-    connect_thread_ = std::thread(connect_cancellable_fd, state, address, port);
+    connect_thread_ = std::thread(connect_cancellable_fd, state, target_address,
+                                  target_port);
     return IoStatus::WouldBlock;
 #else
     fd_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -664,8 +700,8 @@ IoStatus TcpSocket::begin_connect_ipv4(const std::string& address,
 
     sockaddr_in endpoint{};
     endpoint.sin_family = AF_INET;
-    endpoint.sin_port = htons(port);
-    if (inet_pton(AF_INET, address.c_str(), &endpoint.sin_addr) != 1) {
+    endpoint.sin_port = htons(target_port);
+    if (inet_pton(AF_INET, target_address.c_str(), &endpoint.sin_addr) != 1) {
         error = "session has an invalid DC address";
         close();
         return IoStatus::Error;
@@ -673,6 +709,12 @@ IoStatus TcpSocket::begin_connect_ipv4(const std::string& address,
 
     if (connect(fd_, reinterpret_cast<sockaddr*>(&endpoint), sizeof(endpoint)) ==
         0) {
+        if (proxy_handshaking_) {
+            // TCP is up but the proxy still has to be negotiated; the caller
+            // keeps polling exactly as for an in-progress connect.
+            connecting_ = true;
+            return poll_connect(error);
+        }
         connected_ = true;
         return IoStatus::Complete;
     }
@@ -740,6 +782,10 @@ IoStatus TcpSocket::poll_connect(std::string& error) {
         error = "socket is not connecting";
         return IoStatus::Error;
     }
+    if (proxy_handshaking_ && fd_ >= 0 && !connect_state_ &&
+        tcp_established_) {
+        return drive_proxy_handshake(error);
+    }
 
 #ifdef __3DS__
     if (connect_state_) {
@@ -770,6 +816,10 @@ IoStatus TcpSocket::poll_connect(std::string& error) {
             return IoStatus::Error;
         }
         configure_connected_socket(fd_);
+        if (proxy_handshaking_) {
+            tcp_established_ = true;
+            return drive_proxy_handshake(error);
+        }
         connecting_ = false;
         connected_ = true;
         return IoStatus::Complete;
@@ -813,6 +863,24 @@ IoStatus TcpSocket::poll_connect(std::string& error) {
         return IoStatus::Error;
     }
 
+    if (proxy_handshaking_) {
+        tcp_established_ = true;
+        return drive_proxy_handshake(error);
+    }
+    connecting_ = false;
+    connected_ = true;
+    return IoStatus::Complete;
+}
+
+IoStatus TcpSocket::drive_proxy_handshake(std::string& error) {
+    const IoStatus status = proxy_->handshake(fd_, error);
+    if (status == IoStatus::WouldBlock) return status;
+    if (status != IoStatus::Complete) {
+        if (error.empty()) error = "proxy handshake failed";
+        close();
+        return IoStatus::Error;
+    }
+    proxy_handshaking_ = false;
     connecting_ = false;
     connected_ = true;
     return IoStatus::Complete;
@@ -824,6 +892,11 @@ IoStatus TcpSocket::send_some(const std::uint8_t* data, std::size_t size,
     if (!connected_ || fd_ < 0) {
         error = "socket is not connected";
         return IoStatus::Error;
+    }
+    if (proxy_) {
+        const IoStatus status = proxy_->send(fd_, data, size, sent, error);
+        if (status == IoStatus::Closed || status == IoStatus::Error) close();
+        return status;
     }
     if (size == 0) {
         return IoStatus::Complete;
@@ -855,6 +928,11 @@ IoStatus TcpSocket::receive_some(std::vector<std::uint8_t>& destination,
     if (!connected_ || fd_ < 0) {
         error = "socket is not connected";
         return IoStatus::Error;
+    }
+    if (proxy_) {
+        const IoStatus status = proxy_->receive(fd_, destination, error);
+        if (status == IoStatus::Closed || status == IoStatus::Error) close();
+        return status;
     }
 
     std::array<std::uint8_t, 4096> buffer{};
@@ -910,6 +988,9 @@ void TcpSocket::close() {
     fd_ = -1;
     connecting_ = false;
     connected_ = false;
+    proxy_.reset();
+    proxy_handshaking_ = false;
+    tcp_established_ = false;
 }
 
 bool secure_random(std::uint8_t* output, std::size_t size) {

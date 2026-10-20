@@ -8,7 +8,7 @@ cmake --build "$ROOT/build-host/speex-echo" --parallel 2 >/dev/null
 read -r -a CALL_CFLAGS <<< "$(pkg-config --cflags opus openssl)"
 read -r -a CALL_LIBS <<< "$(pkg-config --libs opus openssl)"
 BASE=(-std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=undefined -fno-sanitize-recover=all -I"$ROOT/include" -I"$ROOT/vendor/speexdsp/include" "${CALL_CFLAGS[@]}")
-COMMON=("$ROOT/source/mtproto/crypto.cpp" "$ROOT/source/platform/network.cpp" "$ROOT/source/mtproto/tl.cpp" "$ROOT/source/mtproto/tl_walker.cpp" "$ROOT/source/mtproto/compression.cpp")
+COMMON=("$ROOT/source/mtproto/crypto.cpp" "$ROOT/source/platform/network.cpp" "$ROOT/source/platform/proxy.cpp" "$ROOT/source/mtproto/tl.cpp" "$ROOT/source/mtproto/tl_walker.cpp" "$ROOT/source/mtproto/compression.cpp")
 # Build the actual runtime once, then link independent failure-path suites.
 OBJECTS=()
 for file in "$ROOT"/source/calls/*.cpp "${COMMON[@]}"; do
