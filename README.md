@@ -16,16 +16,20 @@ record voice messages, take calls. Handheld and docked, buttons and touch.
 
 <table>
 <tr>
-<td align="center"><img src="screenshots/03_chats.jpg" width="420" alt="Chat list and conversation, with the button bar along the bottom"></td>
-<td align="center"><img src="screenshots/02_voice.jpg" width="420" alt="Recording a voice message"></td>
+<td align="center"><img src="screenshots/01_chats.png" width="420" alt="Chat list with the connection status and section tabs"></td>
+<td align="center"><img src="screenshots/02_conversation.png" width="420" alt="A conversation with replies, reactions and the compose row"></td>
 </tr>
 <tr>
-<td align="center"><img src="screenshots/01_qr.jpg" width="420" alt="QR sign-in with a language chooser"></td>
-<td align="center"><img src="screenshots/04_settings.jpg" width="420" alt="Settings, accounts section"></td>
+<td align="center"><img src="screenshots/03_login_proxy.png" width="420" alt="QR sign-in with the proxy button"></td>
+<td align="center"><img src="screenshots/04_settings_proxy.png" width="420" alt="Settings, proxy section"></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/05_group.png" width="420" alt="A group chat with sender names"></td>
+<td align="center"><img src="screenshots/06_buttons.png" width="420" alt="All buttons for the current screen, behind the minus key"></td>
 </tr>
 </table>
 
-<sub>Real screens from the console. Conversations are blurred, not fictional.</sub>
+<sub>Rendered from the real interface code with fictional data (<code>scripts/host-preview.sh</code>).</sub>
 
 ---
 
@@ -126,6 +130,12 @@ names — the one thing this client has that a phone does not.
 receive, and transcribe them if your account is Telegram Premium. Voice calls
 work: dial, answer, mute, hang up, with the four-emoji key check on screen.
 
+**Proxy.** SOCKS5, HTTP CONNECT and MTProto proxies — plain, `dd` and
+fake-TLS `ee` secrets. Paste a `tg://proxy` / `t.me/socks` link, load one from
+`proxy.txt`, or fill the fields in by hand. Available on the sign-in screen
+(**Y**) before you have an account, and under Settings → Proxy afterwards; the
+link is kept alive with pings so a public proxy does not drop it mid-login.
+
 **Two languages.** Russian and English, switchable from the login screen before
 you have an account and from Settings afterwards.
 
@@ -173,6 +183,7 @@ Everything lives under `sdmc:/switch/sporegram/`:
 | Path | What |
 | --- | --- |
 | `api.txt` | your Telegram application credentials |
+| `proxy.txt` | the proxy, shared by all accounts: a `tg://proxy` link or `key=value` lines |
 | `log.txt` | the log — flushed line by line, so the last line survives a crash |
 | `session.tgs` | the authorisation key, encrypted at rest where possible |
 | `preferences.bin` | language, notification sound, media retention |

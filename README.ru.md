@@ -16,16 +16,20 @@
 
 <table>
 <tr>
-<td align="center"><img src="screenshots/03_chats.jpg" width="420" alt="Список чатов и переписка, внизу панель кнопок"></td>
-<td align="center"><img src="screenshots/02_voice.jpg" width="420" alt="Запись голосового сообщения"></td>
+<td align="center"><img src="screenshots/01_chats.png" width="420" alt="Список чатов со статусом соединения и вкладками разделов"></td>
+<td align="center"><img src="screenshots/02_conversation.png" width="420" alt="Переписка с ответами, реакциями и строкой ввода"></td>
 </tr>
 <tr>
-<td align="center"><img src="screenshots/01_qr.jpg" width="420" alt="Вход по QR-коду с выбором языка"></td>
-<td align="center"><img src="screenshots/04_settings.jpg" width="420" alt="Настройки, раздел аккаунтов"></td>
+<td align="center"><img src="screenshots/03_login_proxy.png" width="420" alt="Вход по QR-коду с кнопкой прокси"></td>
+<td align="center"><img src="screenshots/04_settings_proxy.png" width="420" alt="Настройки, раздел «Прокси»"></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/05_group.png" width="420" alt="Групповой чат с именами авторов"></td>
+<td align="center"><img src="screenshots/06_buttons.png" width="420" alt="Все кнопки текущего экрана — по кнопке «минус»"></td>
 </tr>
 </table>
 
-<sub>Настоящие экраны с консоли. Переписка замазана, а не выдумана.</sub>
+<sub>Отрисовано настоящим кодом интерфейса на вымышленных данных (<code>scripts/host-preview.sh</code>).</sub>
 
 ---
 
@@ -125,6 +129,12 @@ api_hash=0123456789abcdef0123456789abcdef
 расшифровка в текст для аккаунтов с Telegram Premium. Звонки работают: набор,
 приём, микрофон, сброс, и четыре эмодзи для сверки ключа на экране.
 
+**Прокси.** SOCKS5, HTTP CONNECT и MTProto — обычный, `dd` и fake-TLS
+`ee`. Вставьте ссылку `tg://proxy` / `t.me/socks`, загрузите её из `proxy.txt`
+или заполните поля вручную. Доступно прямо на экране входа (**Y**), ещё до
+аккаунта, и потом в Настройки → Прокси; соединение поддерживается пингами,
+чтобы публичный прокси не рвал его посреди входа.
+
 **Два языка.** Русский и английский, переключаются с экрана входа — ещё до того,
 как появился аккаунт, — и потом из настроек.
 
@@ -174,6 +184,7 @@ api_hash=0123456789abcdef0123456789abcdef
 | Путь | Что это |
 | --- | --- |
 | `api.txt` | ваши ключи приложения Telegram |
+| `proxy.txt` | прокси, общий для всех аккаунтов: ссылка `tg://proxy` или строки `ключ=значение` |
 | `log.txt` | журнал — сбрасывается построчно, поэтому последняя строка переживает падение |
 | `session.tgs` | ключ авторизации, зашифрован, когда консоль это позволяет |
 | `preferences.bin` | язык, звук уведомлений, срок хранения медиа |
