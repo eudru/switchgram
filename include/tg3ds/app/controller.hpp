@@ -430,6 +430,10 @@ private:
     void handle_auth_result(const mtproto::ConnectionEvent& event);
     void handle_auth_error(const mtproto::ConnectionEvent& event);
     void complete_native_login(std::int64_t user_id);
+    bool resume_auth_connection(const std::string& reason);
+    bool finish_auth_resume();
+    bool start_auth_resume_connection();
+    void pump_auth_watchdog();
     bool recover_from_clock_skew();
     void schedule_reconnect(const std::string& debug_detail);
     void maybe_reconnect();
@@ -1084,6 +1088,16 @@ private:
     // making the user look at an apparently fresh, unexplained blank form.
     bool auth_password_retry_notice_ = false;
     bool auth_mode_ = false;
+    // The sign-in started from a QR code (it may since have moved on to the
+    // two-step password); a lost connection must never fall back to the
+    // phone form in that case.
+    bool auth_flow_qr_ = false;
+    enum class AuthResume { None, Qr, KeepPassword, ReloadPassword, KeepCode };
+    AuthResume auth_resume_action_ = AuthResume::None;
+    int auth_resume_attempts_ = 0;
+    std::int64_t auth_qr_auto_refresh_us_ = 0;
+    std::int64_t auth_resume_due_us_ = 0;
+    std::int64_t auth_request_sent_us_ = 0;
     bool auth_from_revoked_ = false;
     bool auth_phone_submit_pending_ = false;
     std::int64_t auth_wait_until_us_ = 0;

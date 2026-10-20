@@ -107,6 +107,7 @@ private:
     std::int64_t pending_ping_message_id_ = 0;
     std::int64_t connect_started_us_ = 0;
     std::int64_t last_receive_us_ = 0;
+    std::int64_t idle_ping_after_us_ = 25LL * 1000000LL;
     std::int64_t pending_ping_started_us_ = 0;
     // bad_msg_notification is fatal to the current packet, but the outer UI
     // needs its protocol code to decide whether it can safely recover.

@@ -163,7 +163,7 @@ const char* auth_status(tg3ds::AppPhase phase) {
             return tr("Отсканируйте код в Telegram на телефоне",
                       "Scan the code in Telegram on your phone");
         case P::AuthQrExpired:
-            return tr("Код истёк — X обновит", "The code expired — X refreshes");
+            return tr("Обновляю код…", "Refreshing the code…");
         case P::AuthQrImporting: return tr("Вход…", "Signing in…");
         case P::AuthPasswordLoading:
             return tr("Проверка пароля…", "Checking the password…");
@@ -1596,8 +1596,20 @@ void Shell::handle_input(std::uint64_t down, std::uint64_t) {
                 "Облачный пароль", "Пароль двухэтапной проверки", {}, true, 256};
             if (keyboard::show(prompt, password, keep_alive_) &&
                 !password.empty()) {
-                pending_.push_back(UiAction(UiActionType::SubmitLogin, 0, password));
+                // The login can move on while the keyboard is up (a dropped
+                // connection, a fresh code). A password typed for a form that
+                // is no longer there must not be submitted to whatever form
+                // replaced it — that is how it once arrived as a "phone".
+                if (model_.phase == tg3ds::AppPhase::AuthPassword) {
+                    pending_.push_back(
+                        UiAction(UiActionType::SubmitLogin, 0, password));
+                } else {
+                    notice_ = tr("Соединение обновилось — введите пароль ещё раз",
+                                 "The connection was renewed — enter the password again");
+                    notice_until_ms_ = now_ms() + 5000;
+                }
             }
+            std::fill(password.begin(), password.end(), '\0');
             return;
         }
 

@@ -1479,10 +1479,15 @@ void AppController::pump() {
     if (model_.phase == AppPhase::AuthQr && model_.auth_qr_expires > 0 &&
         platform::unix_time_microseconds() / 1000000LL >=
             model_.auth_qr_expires) {
+        // A code lives ~30 s; asking for the next one is what every desktop
+        // client does, and leaving it to a button press made the screen look
+        // frozen.
         model_.phase = AppPhase::AuthQrExpired;
         model_.status = "Code expired";
-        model_.detail = "Press Y for a new code";
+        model_.detail = "Getting a new code";
+        auth_qr_auto_refresh_us_ = platform::monotonic_time_microseconds();
     }
+    pump_auth_watchdog();
     maybe_retry_login();
     if (!connection_) {
         maybe_reconnect();
@@ -4176,6 +4181,7 @@ bool AppController::send_auth_request(const std::vector<std::uint8_t>& body,
         auth_request_id_ = 0;
         return false;
     }
+    auth_request_sent_us_ = platform::monotonic_time_microseconds();
     // initConnection belongs around the first auth request. Subsequent
     // auth.sendCode/auth.signIn/account.getPassword calls use the same
     // initialized encrypted connection.
@@ -4387,6 +4393,10 @@ bool AppController::begin_native_login() {
     auth_password_retry_notice_ = false;
     auth_phone_submit_pending_ = false;
     auth_wait_until_us_ = 0;
+    auth_resume_attempts_ = 0;
+    auth_resume_due_us_ = 0;
+    auth_resume_action_ = AuthResume::None;
+    auth_qr_auto_refresh_us_ = 0;
     auth_mode_ = true;
     api_initialized_ = false;
     model_.connected = false;
@@ -4533,6 +4543,7 @@ void AppController::poll_native_login() {
 }
 
 bool AppController::request_auth_config() {
+    auth_flow_qr_ = true;
     model_.phase = AppPhase::AuthQrConfig;
     model_.status = "Preparing QR sign-in";
     model_.detail = "One moment";
@@ -4617,6 +4628,8 @@ bool AppController::begin_qr_migration(
 }
 
 void AppController::use_phone_login() {
+    auth_flow_qr_ = false;
+    auth_qr_auto_refresh_us_ = 0;
     model_.auth_qr_url.clear();
     model_.auth_qr_expires = 0;
     auth_qr_import_token_.clear();
@@ -4741,6 +4754,15 @@ bool AppController::submit_login_input(const std::string& input) {
     }
 
     std::string error;
+    if (model_.phase == AppPhase::AuthPhone && auth_flow_qr_) {
+        // A QR sign-in never asks for a number. Whatever arrived here was
+        // typed for another step (the two-step password, most likely) and
+        // must not be parsed, sent or echoed as a phone number.
+        model_.status = "Login connection lost";
+        model_.detail = "Getting a new code";
+        auth_qr_auto_refresh_us_ = platform::monotonic_time_microseconds();
+        return false;
+    }
     switch (model_.phase) {
         case AppPhase::AuthPhone: {
             const std::string phone = normalize_phone(input);
@@ -4847,6 +4869,9 @@ bool AppController::submit_login_input(const std::string& input) {
 }
 
 void AppController::complete_native_login(std::int64_t user_id) {
+    auth_flow_qr_ = false;
+    auth_qr_auto_refresh_us_ = 0;
+    auth_resume_attempts_ = 0;
     reset_sponsored();
     cancel_cache_continuations();
     drain_cache_writer();
@@ -5030,6 +5055,7 @@ void AppController::complete_native_login(std::int64_t user_id) {
 }
 
 void AppController::handle_auth_result(const mtproto::ConnectionEvent& event) {
+    auth_resume_attempts_ = 0;
     const AppPhase phase = model_.phase;
     auth_request_id_ = 0;
     std::string error;
@@ -12099,6 +12125,10 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
             model_.connected = true;
             if (auth_mode_) {
                 model_.can_compose = false;
+                if (auth_resume_action_ != AuthResume::None) {
+                    auth_resume_attempts_ = 0;
+                    if (finish_auth_resume()) return;
+                }
                 if (!auth_qr_import_token_.empty()) {
                     model_.phase = AppPhase::AuthQrImporting;
                     model_.status = "Finishing QR sign-in";
@@ -13245,7 +13275,9 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
         }
         case mtproto::ConnectionEventType::Error:
             if (auth_mode_) {
-                const bool qr_login = is_qr_auth_phase(model_.phase);
+                if (resume_auth_connection(event.detail)) return;
+                const bool qr_login = auth_flow_qr_ ||
+                                      is_qr_auth_phase(model_.phase);
                 auth_mode_ = false;
                 auth_request_id_ = 0;
                 auth_phone_submit_pending_ = false;
@@ -13257,7 +13289,11 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
                 model_.phase = qr_login ? AppPhase::AuthQrExpired
                                         : AppPhase::AuthPhone;
                 model_.status = "Login connection lost";
-                model_.detail = "Telegram connection lost. Press Y to try again";
+                model_.detail = qr_login
+                                    ? "Getting a new code"
+                                    : "Telegram connection lost. Press Y to try again";
+                if (qr_login) auth_qr_auto_refresh_us_ =
+                    platform::monotonic_time_microseconds() + 2000000LL;
                 return;
             }
             if (event.error_code == 17 && recover_from_clock_skew()) {
@@ -13266,7 +13302,9 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
             [[fallthrough]];
         case mtproto::ConnectionEventType::Closed:
             if (auth_mode_) {
-                const bool qr_login = is_qr_auth_phase(model_.phase);
+                if (resume_auth_connection(event.detail)) return;
+                const bool qr_login = auth_flow_qr_ ||
+                                      is_qr_auth_phase(model_.phase);
                 auth_mode_ = false;
                 auth_request_id_ = 0;
                 auth_phone_submit_pending_ = false;
@@ -13278,7 +13316,11 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
                 model_.phase = qr_login ? AppPhase::AuthQrExpired
                                         : AppPhase::AuthPhone;
                 model_.status = "Login connection lost";
-                model_.detail = "Telegram connection lost. Press Y to try again";
+                model_.detail = qr_login
+                                    ? "Getting a new code"
+                                    : "Telegram connection lost. Press Y to try again";
+                if (qr_login) auth_qr_auto_refresh_us_ =
+                    platform::monotonic_time_microseconds() + 2000000LL;
                 return;
             }
             if (upload_request_id_ != 0 && pending_send_.active) {
@@ -15814,6 +15856,193 @@ void AppController::mark_read(std::size_t canonical_index, std::int32_t target) 
 
 // Opt-in acceptance evidence only: no message text, names, access hashes or
 // authorization material. Normal builds never open or write this file.
+// The login connection dropped. The auth key is ours and still valid, and so
+// is everything Telegram knows about this sign-in (a scanned QR waiting for the
+// password, a sent code) — it is bound to the key, not to the TCP connection.
+// So reconnect on the same key and carry on from the same step instead of
+// throwing the sign-in away. Public proxies cut idle links all the time; this
+// is what keeps a minute spent typing a password from costing the login.
+bool AppController::resume_auth_connection(const std::string& reason) {
+    if (exit_requested_ || session_.server_address.empty() ||
+        session_.port == 0 || session_.dc_id <= 0) {
+        return false;
+    }
+    if (auth_resume_attempts_ >= 6) return false;
+    ++auth_resume_attempts_;
+    trace("auth connection lost (" + reason + "), resuming, attempt " +
+          std::to_string(auth_resume_attempts_));
+    log_diagnostic("auth-resume", reason);
+    const AppPhase phase = model_.phase;
+    if (connection_) {
+        connection_->close();
+        connection_.reset();
+        ++connection_generation_;
+    }
+    std::int64_t session_id = 0;
+    if (!make_session_id(session_id)) return false;
+    runtime_state_.restart_preserving_transport_state(session_id);
+    auth_request_id_ = 0;
+    // The new MTProto session needs initConnection again.
+    api_initialized_ = false;
+    model_.connected = false;
+    // The first retry is immediate (a proxy dropping an idle link is the
+    // usual case); after that back off 1, 2, 4, 8 s so a proxy that is
+    // restarting or a Wi-Fi blip does not burn every attempt in a second.
+    if (auth_resume_attempts_ <= 1) {
+        auth_resume_due_us_ = 0;
+        if (!start_auth_resume_connection()) return false;
+    } else {
+        const std::int64_t delay =
+            1000000LL << std::min(auth_resume_attempts_ - 2, 3);
+        auth_resume_due_us_ = platform::monotonic_time_microseconds() + delay;
+    }
+    // What to do once the socket is back, by the step we were on.
+    switch (phase) {
+        case AppPhase::AuthPassword:
+        case AppPhase::AuthPasswordLoading:
+        case AppPhase::AuthSigningIn:
+            auth_resume_action_ = auth_password_.has_password &&
+                                          phase == AppPhase::AuthPassword
+                                      ? AuthResume::KeepPassword
+                                      : AuthResume::ReloadPassword;
+            break;
+        case AppPhase::AuthCode:
+            auth_resume_action_ = AuthResume::KeepCode;
+            break;
+        default:
+            auth_resume_action_ = auth_flow_qr_ ? AuthResume::Qr
+                                                : AuthResume::None;
+            break;
+    }
+    if (auth_resume_action_ == AuthResume::None) {
+        model_.phase = AppPhase::AuthConnecting;
+        model_.status = "Reconnecting";
+        model_.detail = "One moment";
+    } else if (auth_resume_action_ == AuthResume::Qr) {
+        model_.phase = AppPhase::AuthQrLoading;
+        model_.status = "Reconnecting";
+        model_.detail = "Getting a new code";
+    }
+    // Password and code screens stay as they are: the user may be typing.
+    return true;
+}
+
+bool AppController::start_auth_resume_connection() {
+    std::string error;
+    connection_ = std::make_unique<mtproto::Connection>(session_, runtime_state_);
+    ++connection_generation_;
+    if (!connection_->start(error)) {
+        connection_.reset();
+        trace("auth resume start failed: " + error);
+        return false;
+    }
+    return true;
+}
+
+// Runs right after SocketConnected on a resumed login connection.
+bool AppController::finish_auth_resume() {
+    const AuthResume action = auth_resume_action_;
+    if (action == AuthResume::None && model_.phase != AppPhase::AuthConnecting) {
+        return false;
+    }
+    auth_resume_action_ = AuthResume::None;
+    std::string error;
+    switch (action) {
+        case AuthResume::KeepPassword:
+        case AuthResume::KeepCode:
+            // The form is still up and the server still holds the state.
+            // initConnection has to wrap the next request; a cheap ping-like
+            // request is not needed — send_auth_request does it lazily.
+            if (model_.phase == AppPhase::AuthSigningIn) {
+                // The answer to the submit was lost with the connection; ask
+                // for the password state again and let the user resubmit.
+                auth_password_retry_notice_ = false;
+                auth_password_ = {};
+                model_.phase = AppPhase::AuthPasswordLoading;
+                model_.status = "Finishing sign-in";
+                model_.detail = "One more moment";
+                if (!send_auth_request(mtproto::make_account_get_password(),
+                                       error)) {
+                    model_.phase = AppPhase::AuthPassword;
+                    model_.status = "Could not continue sign-in";
+                    model_.detail = "Please try your password again";
+                }
+            }
+            return true;
+        case AuthResume::ReloadPassword:
+            auth_password_ = {};
+            model_.phase = AppPhase::AuthPasswordLoading;
+            model_.status = "Finishing sign-in";
+            model_.detail = "One more moment";
+            if (!send_auth_request(mtproto::make_account_get_password(), error)) {
+                model_.phase = AppPhase::AuthPassword;
+                model_.status = "Could not continue sign-in";
+                model_.detail = "Please try your password again";
+            }
+            return true;
+        case AuthResume::Qr:
+            if (auth_dc_options_.empty()) {
+                (void)request_auth_config();
+            } else {
+                (void)request_login_qr();
+            }
+            return true;
+        case AuthResume::None:
+            (void)request_auth_config();
+            return true;
+    }
+    return false;
+}
+
+// Nothing in the sign-in may wait on a button press to make progress.
+void AppController::pump_auth_watchdog() {
+    const std::int64_t now = platform::monotonic_time_microseconds();
+    if (auth_resume_due_us_ > 0 && now >= auth_resume_due_us_) {
+        auth_resume_due_us_ = 0;
+        if (auth_mode_ && !connection_ && !start_auth_resume_connection()) {
+            if (!resume_auth_connection("restart failed")) {
+                // Out of attempts: start the sign-in over, QR first.
+                auth_mode_ = false;
+                if (auth_flow_qr_) {
+                    model_.phase = AppPhase::AuthQrExpired;
+                    model_.status = "Login connection lost";
+                    model_.detail = "Getting a new code";
+                    auth_qr_auto_refresh_us_ = now + 2000000LL;
+                }
+            }
+        }
+    }
+    if (auth_qr_auto_refresh_us_ > 0 && now >= auth_qr_auto_refresh_us_) {
+        auth_qr_auto_refresh_us_ = 0;
+        if (model_.phase == AppPhase::AuthQrExpired &&
+            (auth_wait_until_us_ == 0 ||
+             platform::unix_time_microseconds() >= auth_wait_until_us_)) {
+            login_retry_attempt_ = 0;
+            next_login_retry_us_ = 0;
+            if (!auth_mode_ || !connection_ ||
+                connection_->phase() != mtproto::ConnectionPhase::Open) {
+                (void)begin_native_login();
+            } else {
+                (void)request_login_qr();
+            }
+        }
+    }
+    // A request whose answer never comes (lost on a proxy, dropped by a
+    // middlebox) used to leave "Preparing…" up forever. 15 s is far beyond a
+    // normal round trip, even through a proxy.
+    if (auth_mode_ && auth_request_id_ != 0 && auth_request_sent_us_ > 0 &&
+        now - auth_request_sent_us_ > 15000000LL &&
+        (model_.phase == AppPhase::AuthQrConfig ||
+         model_.phase == AppPhase::AuthQrLoading ||
+         model_.phase == AppPhase::AuthPasswordLoading)) {
+        trace("auth request unanswered for 15 s, reconnecting");
+        auth_request_sent_us_ = 0;
+        if (!resume_auth_connection("auth request unanswered")) {
+            (void)begin_native_login();
+        }
+    }
+}
+
 void AppController::log_diagnostic(const char* category,
                                    const std::string& text) const {
     if (diagnostics_path_.empty()) return;

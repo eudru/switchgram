@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "tg3ds/client_config.hpp"
+#include "tg3ds/platform/proxy.hpp"
 #include "tg3ds/mtproto/envelope.hpp"
 #include "tg3ds/mtproto/message_container.hpp"
 #include "tg3ds/mtproto/tl.hpp"
@@ -32,7 +33,12 @@ constexpr int kMaxContainerDepth = 4;
 constexpr int kMaxFramesPerPump = 8;
 constexpr int kMaxReceivesPerPump = 4;
 constexpr std::int64_t kConnectTimeoutUs = 20LL * 1000000LL;
-constexpr std::int64_t kIdlePingAfterUs = 30LL * 1000000LL;
+constexpr std::int64_t kIdlePingAfterUs = 25LL * 1000000LL;
+// Public MTProto proxies and middleboxes in front of them cut a connection
+// that has been quiet for ~10 s. The QR screen and the two-step password form
+// are exactly that quiet, so through a proxy the link is kept warm far more
+// often. A ping is ~40 bytes.
+constexpr std::int64_t kIdlePingViaProxyUs = 5LL * 1000000LL;
 constexpr std::int64_t kPingTimeoutUs = 20LL * 1000000LL;
 constexpr std::int64_t kRpcTimeoutUs = 45LL * 1000000LL;
 
@@ -71,6 +77,9 @@ bool Connection::start(std::string& error) {
     }
 
     enqueue_raw(abridged_preamble());
+    idle_ping_after_us_ = platform::current_proxy().enabled()
+                              ? kIdlePingViaProxyUs
+                              : kIdlePingAfterUs;
     connect_started_us_ = platform::monotonic_time_microseconds();
     const platform::IoStatus status = socket_.begin_connect_ipv4(
         session_.server_address, session_.port, error,
@@ -638,7 +647,7 @@ void Connection::check_liveness() {
         return;
     }
     if (pending_ping_message_id_ == 0 && last_receive_us_ > 0 &&
-        now - last_receive_us_ >= kIdlePingAfterUs) {
+        now - last_receive_us_ >= idle_ping_after_us_) {
         std::string error;
         if (!send_ping(error)) {
             fail(error.empty() ? "Telegram keepalive failed" : error);
