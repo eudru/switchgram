@@ -214,10 +214,41 @@ bool load_api_credentials() {
     return false;
 }
 
+// Telegram told us this slot's session was closed (from the phone, usually).
+// The session file stays — it is the key to the slot's cached chats — so the
+// fact is written down beside it, and the slot reads as empty everywhere until
+// somebody signs in to it again.
+std::string revoked_path_for(int account) {
+    return account_dir(account) + "/revoked";
+}
+bool slot_revoked(int account) {
+    struct stat info {};
+    return stat(revoked_path_for(account).c_str(), &info) == 0;
+}
+void mark_slot_revoked(int account, bool revoked) {
+    if (!revoked) {
+        (void)std::remove(revoked_path_for(account).c_str());
+        return;
+    }
+    if (std::FILE* file = std::fopen(revoked_path_for(account).c_str(), "wb")) {
+        std::fclose(file);
+    }
+}
 bool slot_has_session(int account) {
     struct stat info {};
     return stat(session_path_for(account).c_str(), &info) == 0 &&
-           info.st_size > 0;
+           info.st_size > 0 && !slot_revoked(account);
+}
+// Settings → Accounts → Y Y: everything that says "somebody is signed in
+// here". The slot's chat cache stays on the card; it is unreadable without the
+// session and is overwritten by whoever signs in next.
+void forget_slot(int account) {
+    const std::string session = session_path_for(account);
+    for (const std::string& path :
+         {session, session + ".bak", session + ".tmp", card_path_for(account),
+          revoked_path_for(account)}) {
+        (void)std::remove(path.c_str());
+    }
 }
 const std::string kLogPath = std::string(kDataDir) + "/log.txt";
 
@@ -488,11 +519,22 @@ int main(int, char**) {
         std::vector<sporegram::ui::Shell::AccountSlot> slots(kMaxAccounts);
         for (int slot = 0; slot < kMaxAccounts; ++slot) {
             slots[static_cast<std::size_t>(slot)].name = read_account_card(slot);
-            slots[static_cast<std::size_t>(slot)].used =
-                slot_has_session(slot) ||
-                !slots[static_cast<std::size_t>(slot)].name.empty();
+            // A name card alone is not an account: it outlives a session
+            // that was closed or deleted, and listed it as "signed in".
+            slots[static_cast<std::size_t>(slot)].used = slot_has_session(slot);
+            if (!slots[static_cast<std::size_t>(slot)].used) {
+                slots[static_cast<std::size_t>(slot)].name.clear();
+            }
         }
         shell.set_account_slots(slots);
+        shell.set_forget_slot([&slots](int slot) {
+            forget_slot(slot);
+            if (slot >= 0 && slot < kMaxAccounts) {
+                slots[static_cast<std::size_t>(slot)] = {};
+            }
+            sporegram::log::line("account slot " + std::to_string(slot) +
+                                 " removed from the console");
+        });
         // The name for this slot arrives with the connection, not at startup,
         // so it is written when it appears and when it changes — never every
         // frame, which would be a card write per frame.
@@ -653,6 +695,20 @@ int main(int, char**) {
                 // the card has to go with it or the slot keeps a name for an
                 // account that is no longer there. Checked on a phase change
                 // rather than per frame — this is a stat on the card.
+                if (model.phase == tg3ds::AppPhase::SessionRevoked &&
+                    !slot_revoked(active_account)) {
+                    mark_slot_revoked(active_account, true);
+                    sporegram::log::line("account slot " +
+                                         std::to_string(active_account) +
+                                         " revoked by Telegram");
+                }
+                if ((model.phase == tg3ds::AppPhase::Ready ||
+                     model.phase == tg3ds::AppPhase::Connected) &&
+                    slot_revoked(active_account)) {
+                    mark_slot_revoked(active_account, false);
+                    slots[static_cast<std::size_t>(active_account)].used = true;
+                    shell.set_account_slots(slots);
+                }
                 if (!recorded_name.empty() &&
                     (model.phase == tg3ds::AppPhase::SessionRevoked ||
                      model.phase == tg3ds::AppPhase::SessionUnavailable) &&

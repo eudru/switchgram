@@ -18,7 +18,11 @@ inline constexpr const char* kAppName = "Sporegram Unofficial Telegram";
 inline constexpr const char* kBrand = "Sporegram";
 inline constexpr const char* kProduct = "Unofficial Telegram";
 inline constexpr const char* kVendor = "Sporegram";
-inline constexpr const char* kAppVersion = "Sporegram Unofficial Telegram 0.1";
+// The one place the version lives. scripts/build-sporegram.sh reads
+// kVersionNumber for the NRO's own metadata, so hbmenu, Telegram's device list
+// and the About page always agree.
+inline constexpr const char* kVersionNumber = "2.0";
+inline constexpr const char* kAppVersion = "Sporegram Unofficial Telegram 2.0";
 inline constexpr const char* kUnofficialNotice =
     "Not made by Telegram. Uses the Telegram API.";
 

@@ -2,6 +2,8 @@
 
 #include "shell.hpp"
 
+#include "tg3ds/app_identity.hpp"
+
 #include <switch.h>
 
 #include <algorithm>
@@ -3047,7 +3049,8 @@ std::string Shell::settings_label(std::size_t row) const {
     if (static_cast<int>(row) == account_ && !model_.account_name.empty()) {
         return model_.account_name;
     }
-    if (row < account_list_.size() && !account_list_[row].name.empty()) {
+    if (row < account_list_.size() && account_list_[row].used &&
+        !account_list_[row].name.empty()) {
         return account_list_[row].name;
     }
     if (row < account_list_.size() && account_list_[row].used) {
@@ -3071,7 +3074,8 @@ std::string Shell::settings_caption(std::size_t row) const {
     if (static_cast<int>(row) == account_) {
         line += tr("  ·  открыт сейчас", "  ·  open now");
     } else if (row < account_list_.size() && account_list_[row].used) {
-        line += tr("  ·  вход сохранён", "  ·  signed in");
+        line += tr("  ·  вход сохранён  ·  Y — удалить",
+                   "  ·  signed in  ·  Y removes");
     } else {
         line += tr("  ·  здесь никого нет", "  ·  nobody here");
     }
@@ -3291,6 +3295,29 @@ bool Shell::settings_input(std::uint64_t down) {
         settings_cursor_ = (settings_cursor_ + count - 1) % count;
     }
     const std::size_t row = std::min(settings_cursor_, count - 1);
+    // Y on another account's row takes it off this console: its session,
+    // its name card. Asked twice, because it cannot be undone from here.
+    if (settings_section_ == 0 && (down & HidNpadButton_Y) &&
+        static_cast<int>(row) != account_ && forget_slot_ &&
+        row < account_list_.size() &&
+        (account_list_[row].used || !account_list_[row].name.empty())) {
+        const std::int64_t now = now_ms();
+        if (forget_armed_row_ == static_cast<int>(row) &&
+            now < forget_armed_until_ms_) {
+            forget_slot_(static_cast<int>(row));
+            account_list_[row] = AccountSlot{};
+            forget_armed_row_ = -1;
+            notice_ = tr("Аккаунт удалён с консоли", "Account removed from this console");
+            notice_until_ms_ = now + 4000;
+        } else {
+            forget_armed_row_ = static_cast<int>(row);
+            forget_armed_until_ms_ = now + 4000;
+            notice_ = tr("Y ещё раз — удалить аккаунт с консоли",
+                         "Y again to remove the account from this console");
+            notice_until_ms_ = now + 4000;
+        }
+        return true;
+    }
     if (down & HidNpadButton_A) settings_activate(row, 0);
     if (rows[row].kind == SettingsRow::Kind::Choice) {
         if (down & HidNpadButton_Right) settings_activate(row, 1);
@@ -3854,9 +3881,11 @@ void Shell::draw_about(float x, float y, float w, float h) const {
     }
 
     const std::string about =
-        tr("Sporegram — Telegram для Nintendo Switch. Транспорт и прикладной "
+        std::string{tr("Sporegram ", "Sporegram ")} +
+        tg3ds::app::kVersionNumber +
+        tr(" — Telegram для Nintendo Switch. Транспорт и прикладной "
            "слой — AAhead, GPL-3.0.",
-           "Sporegram — Telegram for the Nintendo Switch. Transport and app "
+           " — Telegram for the Nintendo Switch. Transport and app "
            "layer from AAhead, GPL-3.0.");
     d::text(x, y, t::type::kPreview, t::kSubtext0,
             d::elide(t::type::kPreview, about, w));

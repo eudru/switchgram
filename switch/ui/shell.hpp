@@ -118,6 +118,11 @@ class Shell {
         if (!name.empty()) entry.used = true;
         entry.name = std::move(name);
     }
+    // Removes another slot's session and name from the card. The entry point
+    // owns the directories, so it supplies this.
+    void set_forget_slot(std::function<void(int)> forget) {
+        forget_slot_ = std::move(forget);
+    }
     // -1 unless a different account has been asked for.
     int requested_account() const { return requested_account_; }
 
@@ -814,6 +819,9 @@ class Shell {
     bool exit_requested_ = false;
     int account_ = 0;
     int account_slots_ = 1;
+    std::function<void(int)> forget_slot_;
+    int forget_armed_row_ = -1;
+    std::int64_t forget_armed_until_ms_ = 0;
     std::vector<AccountSlot> account_list_;
     // The account rows carry names rather than the numbers they used to, so
     // their label and their second line are built per frame instead of coming

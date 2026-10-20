@@ -279,7 +279,12 @@ romfs() {
 package() {
     log "packaging"
     # Name, author and version, exactly as hbmenu shows them on the card.
-    nacptool --create "Sporegram" "fungalsores" "1.0" "$OUT/sporegram.nacp"
+    local version
+    version=$(sed -n 's/.*kVersionNumber = "\([^"]*\)".*/\1/p' \
+        "$ROOT/include/tg3ds/app_identity.hpp")
+    [ -n "$version" ] || { echo "kVersionNumber not found" >&2; exit 1; }
+    echo "  version $version"
+    nacptool --create "Sporegram" "fungalsores" "$version" "$OUT/sporegram.nacp"
     elf2nro "$OUT/sporegram.elf" "$OUT/sporegram.nro" \
             --icon=$ROOT/assets/icon.jpg \
             --nacp="$OUT/sporegram.nacp" \
