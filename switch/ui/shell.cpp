@@ -171,6 +171,9 @@ const char* auth_status(tg3ds::AppPhase phase) {
             return tr("Двухэтапная проверка — A, чтобы ввести пароль",
                       "Two-step verification — press A to enter the password");
         case P::AuthSigningIn: return tr("Вход…", "Signing in…");
+        case P::SessionRevoked:
+            return tr("Сессия закрыта на другом устройстве — входим заново…",
+                      "Signed out from another device — signing in again…");
         default: return tr("Подготовка входа…", "Preparing the sign-in…");
     }
 }
@@ -1618,6 +1621,32 @@ void Shell::handle_input(std::uint64_t down, std::uint64_t) {
         // change it — the account they would need is on the other side of it.
         if (down & HidNpadButton_L) choose_language(true);
         if (down & HidNpadButton_R) choose_language(false);
+        // Another account. The settings — where switching lives otherwise —
+        // are behind a signed-in account, so a slot whose session was closed
+        // from the phone used to be a dead end: every launch reopened it.
+        if ((down & (HidNpadButton_ZL | HidNpadButton_ZR)) &&
+            account_slots_ > 1) {
+            const int step = (down & HidNpadButton_ZR) ? 1 : -1;
+            int target = -1;
+            for (int i = 1; i < account_slots_; ++i) {
+                const int slot =
+                    ((account_ + step * i) % account_slots_ + account_slots_) %
+                    account_slots_;
+                if (static_cast<std::size_t>(slot) < account_list_.size() &&
+                    account_list_[static_cast<std::size_t>(slot)].used) {
+                    target = slot;
+                    break;
+                }
+            }
+            if (target >= 0) {
+                requested_account_ = target;
+                exit_requested_ = true;
+            } else {
+                notice_ = tr("Других аккаунтов нет", "There are no other accounts");
+                notice_until_ms_ = now_ms() + 3000;
+            }
+            return;
+        }
         // A QR login code expires on a timer, and the flow stops dead when it
         // does. One button to ask for another is the whole interaction.
         if (down & HidNpadButton_X) queue(UiActionType::RefreshLoginQr);
@@ -2340,12 +2369,17 @@ void Shell::pump() {
     // Never without credentials: the controller would refuse and flip the
     // status line to "Login unavailable" over the setup screen, which explains
     // nothing and covers the text that does.
-    if (model_.phase == tg3ds::AppPhase::SessionUnavailable &&
-        !login_requested_ && api_configured_) {
+    // A session closed from another device is the same situation: there is
+    // nothing to wait for but a new sign-in, and leaving the screen on
+    // "Preparing…" until somebody happened to press X read as a hang.
+    if ((model_.phase == tg3ds::AppPhase::SessionUnavailable ||
+         model_.phase == tg3ds::AppPhase::SessionRevoked) &&
+        !login_requested_ && api_configured_ && !proxy_screen_open_) {
         login_requested_ = true;
         queue(UiActionType::StartLogin);
     }
-    if (model_.phase != tg3ds::AppPhase::SessionUnavailable && !showing_login()) {
+    if (model_.phase != tg3ds::AppPhase::SessionUnavailable &&
+        model_.phase != tg3ds::AppPhase::SessionRevoked && !showing_login()) {
         login_requested_ = false;
     }
 
@@ -9521,11 +9555,30 @@ void Shell::draw_login() const {
 
     // "Ни одного состояния без подписи внизу" — and until now this screen had
     // no way out written on it, or in fact at all.
+    std::size_t others = 0;
+    for (std::size_t i = 0; i < account_list_.size(); ++i) {
+        if (static_cast<int>(i) != account_ && account_list_[i].used) ++others;
+    }
     const std::string leave =
-        tr("Y  —  настроить прокси      + или -  —  выйти из приложения",
-           "Y  —  set up a proxy      + or -  —  quit the application");
+        others > 0
+            ? tr("Y  —  прокси      ZL/ZR  —  другой аккаунт      + или -  —  выйти",
+                 "Y  —  proxy      ZL/ZR  —  another account      + or -  —  quit")
+            : tr("Y  —  настроить прокси      + или -  —  выйти из приложения",
+                 "Y  —  set up a proxy      + or -  —  quit the application");
     d::text((w - d::measure(t::type::kMeta, leave)) / 2.0f, h - 28.0f,
             t::type::kMeta, t::kOverlay0, leave);
+    if (others > 0) {
+        // Which slot this screen is signing in to, so the switch above means
+        // something: "Слот 2 · Schmeb".
+        std::string who = std::string{tr("Слот ", "Slot ")} +
+                          std::to_string(account_ + 1);
+        if (static_cast<std::size_t>(account_) < account_list_.size() &&
+            !account_list_[static_cast<std::size_t>(account_)].name.empty()) {
+            who += "  ·  " + account_list_[static_cast<std::size_t>(account_)].name;
+        }
+        d::text(w - 24.0f - d::measure(t::type::kMeta, who), 62.0f,
+                t::type::kMeta, t::kSubtext0, who);
+    }
 }
 
 void Shell::draw() const {
