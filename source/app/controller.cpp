@@ -918,20 +918,20 @@ std::string normalize_code(const std::string& input) {
 std::string friendly_auth_connection_detail(const std::string& error) {
     if (error.find("wifi") != std::string::npos ||
         error.find("Wi-Fi") != std::string::npos) {
-        return "Wi-Fi is not ready. Press Y to try again";
+        return "Wi-Fi is not ready. Press X to try again";
     }
     if (error.find("timed out") != std::string::npos ||
         error.find("timeout") != std::string::npos) {
-        return "Telegram did not answer. Press Y to try again";
+        return "Telegram did not answer. Press X to try again";
     }
     if (error.find("connect:") != std::string::npos ||
         error.find("socket:") != std::string::npos ||
         error.find("Network is unreachable") != std::string::npos ||
         error.find("No route") != std::string::npos ||
         error.find("Host is down") != std::string::npos) {
-        return "Telegram is unavailable on this connection. Press Y to try again";
+        return "Telegram is unavailable on this connection. Press X to try again";
     }
-    return "Could not connect. Press Y to try again";
+    return "Could not connect. Press X to try again";
 }
 
 bool can_retry_auth_endpoint(const std::string& error) {
@@ -1477,7 +1477,8 @@ void AppController::pump() {
     pump_media_completion();
     retry_read_cache();
     if (model_.phase == AppPhase::AuthQr && model_.auth_qr_expires > 0 &&
-        platform::unix_time_microseconds() / 1000000LL >=
+        platform::unix_time_microseconds() / 1000000LL +
+                runtime_state_.time_offset_seconds >=
             model_.auth_qr_expires) {
         // A code lives ~30 s; asking for the next one is what every desktop
         // client does, and leaving it to a button press made the screen look
@@ -1627,6 +1628,7 @@ void AppController::dispatch(const ui::UiAction& action) {
         case ui::UiActionType::RefreshLoginQr:
             login_retry_attempt_ = 0;
             next_login_retry_us_ = 0;
+            auth_qr_expired_auto_retry_ = false;
             if (!auth_mode_ || !connection_ ||
                 connection_->phase() != mtproto::ConnectionPhase::Open) {
                 (void)begin_native_login();
@@ -4397,6 +4399,7 @@ bool AppController::begin_native_login() {
     auth_resume_due_us_ = 0;
     auth_resume_action_ = AuthResume::None;
     auth_qr_auto_refresh_us_ = 0;
+    auth_qr_expired_auto_retry_ = false;
     auth_mode_ = true;
     api_initialized_ = false;
     model_.connected = false;
@@ -4423,7 +4426,7 @@ bool AppController::begin_native_login() {
         }
         model_.phase = AppPhase::AuthPhone;
         model_.status = "Login failed";
-        model_.detail = "Telegram is unavailable on this connection. Press Y to try again";
+        model_.detail = "Telegram is unavailable on this connection. Press X to try again";
         return false;
     }
 
@@ -4558,6 +4561,8 @@ bool AppController::request_auth_config() {
 }
 
 bool AppController::request_login_qr() {
+    // A manual refresh supersedes any timer scheduled for an expired token.
+    auth_qr_auto_refresh_us_ = 0;
     if (auth_wait_until_us_ != 0) {
         const std::int64_t now = platform::unix_time_microseconds();
         if (now < auth_wait_until_us_) {
@@ -4586,7 +4591,7 @@ bool AppController::request_login_qr() {
                            error)) {
         model_.phase = AppPhase::AuthQrExpired;
         model_.status = "Could not create code";
-        model_.detail = "Press Y to try again";
+        model_.detail = "Press X to try again";
         return false;
     }
     return true;
@@ -4621,7 +4626,7 @@ bool AppController::begin_qr_migration(
         auth_qr_import_token_.clear();
         model_.phase = AppPhase::AuthQrExpired;
         model_.status = "QR sign-in needs a new code";
-        model_.detail = "Press Y to try again";
+        model_.detail = "Press X to try again";
         return false;
     }
     return true;
@@ -4791,7 +4796,7 @@ bool AppController::submit_login_input(const std::string& input) {
             }
             if (!connection_ || connection_->phase() != mtproto::ConnectionPhase::Open) {
                 model_.status = "Login connection lost";
-                model_.detail = "Press Y to retry";
+                model_.detail = "Press X to retry";
                 return false;
             }
             auth_phone_ = phone;
@@ -5077,7 +5082,7 @@ void AppController::handle_auth_result(const mtproto::ConnectionEvent& event) {
         if (!mtproto::parse_auth_login_token(event.body, result, error)) {
             model_.phase = AppPhase::AuthQrExpired;
             model_.status = "Could not create sign-in code";
-            model_.detail = "Press Y to try again";
+            model_.detail = "Press X to try again";
             return;
         }
         if (result.kind == mtproto::AuthLoginTokenKind::Success) {
@@ -5088,7 +5093,7 @@ void AppController::handle_auth_result(const mtproto::ConnectionEvent& event) {
             if (!begin_qr_migration(result)) {
                 model_.phase = AppPhase::AuthQrExpired;
                 model_.status = "Sign-in code needs refreshing";
-                model_.detail = "Press Y for a new code";
+                model_.detail = "Press X for a new code";
             }
             return;
         }
@@ -5096,18 +5101,28 @@ void AppController::handle_auth_result(const mtproto::ConnectionEvent& event) {
         if (url.empty() || url.size() > 106 || result.expires <= 0) {
             model_.phase = AppPhase::AuthQrExpired;
             model_.status = "Could not create sign-in code";
-            model_.detail = "Press Y to try again";
+            model_.detail = "Press X to try again";
             return;
         }
         auth_qr_import_token_.clear();
         model_.auth_qr_url = url;
         model_.auth_qr_expires = result.expires;
-        if (platform::unix_time_microseconds() / 1000000LL >=
+        if (platform::unix_time_microseconds() / 1000000LL +
+                runtime_state_.time_offset_seconds >=
             model_.auth_qr_expires) {
             model_.phase = AppPhase::AuthQrExpired;
-            model_.status = "Code expired";
-            model_.detail = "Press Y for a new code";
+            if (!auth_qr_expired_auto_retry_) {
+                auth_qr_expired_auto_retry_ = true;
+                model_.status = "Code expired";
+                model_.detail = "Getting a new code";
+                auth_qr_auto_refresh_us_ =
+                    platform::monotonic_time_microseconds() + 500000LL;
+            } else {
+                model_.status = "Could not refresh sign-in code";
+                model_.detail = "Press X for a new code";
+            }
         } else {
+            auth_qr_expired_auto_retry_ = false;
             model_.phase = AppPhase::AuthQr;
             model_.status = "Scan with Telegram";
             model_.detail = "Settings > Devices > Link Desktop Device";
@@ -5243,12 +5258,31 @@ void AppController::handle_auth_error(const mtproto::ConnectionEvent& event) {
             (void)request_login_qr();
             return;
         }
+        if (detail.find("AUTH_TOKEN_EXPIRED") != std::string::npos) {
+            // A token can expire while exportLoginToken is being migrated to
+            // its target DC, before the QR was ever displayed. Start a fresh
+            // export automatically instead of leaving the user on a dead
+            // screen with a misleading manual retry hint.
+            auth_qr_import_token_.clear();
+            model_.phase = AppPhase::AuthQrExpired;
+            if (!auth_qr_expired_auto_retry_) {
+                auth_qr_expired_auto_retry_ = true;
+                model_.status = "Sign-in code expired";
+                model_.detail = "Getting a new code";
+                auth_qr_auto_refresh_us_ =
+                    platform::monotonic_time_microseconds() + 500000LL;
+            } else {
+                model_.status = "Could not refresh sign-in code";
+                model_.detail = "Press X to try again";
+            }
+            return;
+        }
         model_.phase = AppPhase::AuthQrExpired;
         model_.status = detail.find("AUTH_TOKEN_ALREADY_ACCEPTED") !=
                                 std::string::npos
                             ? "Finishing sign-in"
                             : "Sign-in code expired";
-        model_.detail = "Press Y for a new code";
+        model_.detail = "Press X for a new code";
         return;
     }
     if (detail.find("AUTH_RESTART") != std::string::npos) {
@@ -12140,7 +12174,7 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
                             error)) {
                         model_.phase = AppPhase::AuthQrExpired;
                         model_.status = "Could not finish QR sign-in";
-                        model_.detail = "Press Y for a new code";
+                        model_.detail = "Press X for a new code";
                     }
                     return;
                 }
@@ -13291,7 +13325,7 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
                 model_.status = "Login connection lost";
                 model_.detail = qr_login
                                     ? "Getting a new code"
-                                    : "Telegram connection lost. Press Y to try again";
+                                    : "Telegram connection lost. Press X to try again";
                 if (qr_login) auth_qr_auto_refresh_us_ =
                     platform::monotonic_time_microseconds() + 2000000LL;
                 return;
@@ -13318,7 +13352,7 @@ void AppController::handle_connection_event(const mtproto::ConnectionEvent& even
                 model_.status = "Login connection lost";
                 model_.detail = qr_login
                                     ? "Getting a new code"
-                                    : "Telegram connection lost. Press Y to try again";
+                                    : "Telegram connection lost. Press X to try again";
                 if (qr_login) auth_qr_auto_refresh_us_ =
                     platform::monotonic_time_microseconds() + 2000000LL;
                 return;
@@ -16034,6 +16068,7 @@ void AppController::pump_auth_watchdog() {
         now - auth_request_sent_us_ > 15000000LL &&
         (model_.phase == AppPhase::AuthQrConfig ||
          model_.phase == AppPhase::AuthQrLoading ||
+         model_.phase == AppPhase::AuthQrImporting ||
          model_.phase == AppPhase::AuthPasswordLoading)) {
         trace("auth request unanswered for 15 s, reconnecting");
         auth_request_sent_us_ = 0;

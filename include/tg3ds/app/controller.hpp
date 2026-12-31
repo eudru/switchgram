@@ -1096,6 +1096,7 @@ private:
     AuthResume auth_resume_action_ = AuthResume::None;
     int auth_resume_attempts_ = 0;
     std::int64_t auth_qr_auto_refresh_us_ = 0;
+    bool auth_qr_expired_auto_retry_ = false;
     std::int64_t auth_resume_due_us_ = 0;
     std::int64_t auth_request_sent_us_ = 0;
     bool auth_from_revoked_ = false;
