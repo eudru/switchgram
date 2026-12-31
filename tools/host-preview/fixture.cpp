@@ -1,4 +1,4 @@
-// Sporegram host preview — the fixture. All names, numbers and messages are
+// Switchgram host preview — the fixture. All names, numbers and messages are
 // fictional.
 
 #include "fixture.hpp"

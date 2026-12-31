@@ -1,4 +1,4 @@
-// Sporegram — two languages, chosen at the call site.
+// Switchgram — two languages, chosen at the call site.
 //
 // `tr("Написать", "Write")` rather than `tr(kWriteKey)` and a pair of tables.
 // A key is a third thing to keep in step with the two translations, and the

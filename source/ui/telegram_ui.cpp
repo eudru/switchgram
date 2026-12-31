@@ -3572,12 +3572,12 @@ void TelegramUi::draw() const {
         // whatever is open takes the right. On a 3DS these are three mutually
         // exclusive branches, because one view owns both screens and the list
         // and the conversation are never on screen together.
-        sporegram_pane(SPOREGRAM_PANE_LEFT);
+        sporegram_pane(SWITCHGRAM_PANE_LEFT);
         draw_inbox_top(model_, drafts_, editor_mode_ == EditorMode::Search,
                        editor_mode_ == EditorMode::Search
                            ? editor_.text()
                            : model_.contact_filter);
-        sporegram_pane(SPOREGRAM_PANE_RIGHT);
+        sporegram_pane(SWITCHGRAM_PANE_RIGHT);
         if (conversation) {
             draw_conversation_top(model_, layout_, focused_message_,
                                   effective_conversation_scroll(), unseen_below_, sponsored_scroll_open_);
@@ -3710,9 +3710,9 @@ void TelegramUi::draw() const {
     } else {
         // Each pane's lower surface belongs to the view above it: the list's
         // search field on the left, the compose bar on the right.
-        sporegram_pane(SPOREGRAM_PANE_LEFT);
+        sporegram_pane(SWITCHGRAM_PANE_LEFT);
         draw_inbox_bottom(model_, drafts_);
-        sporegram_pane(SPOREGRAM_PANE_RIGHT);
+        sporegram_pane(SWITCHGRAM_PANE_RIGHT);
         if (conversation) {
             draw_conversation_bottom(model_, focused_message_, drafts_,
                                      voice_error_.empty()?(model_.message_tool_feedback.empty()?draft_status:model_.message_tool_feedback):voice_error_,

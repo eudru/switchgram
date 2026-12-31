@@ -43,7 +43,7 @@ corresponding source, so the relinking right the LGPL reserves is satisfied by
 that source being published.
 
 The Apple Color Emoji artwork listed above is **not** distributed with the
-Switch port. Sporegram does not use it — the build never places it in romfs —
+Switch port. Switchgram does not use it — the build never places it in romfs —
 and `../assets/AppleColorEmoji-3DS.SOURCE.md` records that no redistribution
 licence was ever granted for it.
 

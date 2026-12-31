@@ -1,6 +1,6 @@
-// Sporegram host preview — renders the real Switch interface to images.
+// Switchgram host preview — renders the real Switch interface to images.
 //
-//   sporegram-preview <out-dir> [scene ...]
+//   switchgram-preview <out-dir> [scene ...]
 //
 // Each scene builds a fresh fixture model and a fresh Shell, plays a short
 // script of button presses through Shell::handle_input exactly as the entry
@@ -45,7 +45,7 @@ using tg3ds::ui::UiActionType;
 
 constexpr int kWidth = 1280;
 constexpr int kHeight = 720;
-const char* const kPreferencesPath = "sdmc:/switch/sporegram/preferences.bin";
+const char* const kPreferencesPath = "sdmc:/switch/switchgram/preferences.bin";
 
 // ── The stand-in controller ────────────────────────────────────────────────
 struct FakeController {
@@ -387,10 +387,16 @@ int main(int argc, char** argv) {
 
     // Pinned to Moscow so day separators and clocks read the same on every
     // host; overridable from the environment.
-    if (std::getenv("TZ") == nullptr) setenv("TZ", "Europe/Moscow", 1);
+    if (std::getenv("TZ") == nullptr) {
+#if defined(_WIN32)
+        _putenv_s("TZ", "Europe/Moscow");
+#else
+        setenv("TZ", "Europe/Moscow", 1);
+#endif
+    }
     tzset();
 
-    preview::set_photo_bytes(read_file(std::getenv("SPOREGRAM_PREVIEW_PHOTO")));
+    preview::set_photo_bytes(read_file(std::getenv("SWITCHGRAM_PREVIEW_PHOTO")));
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());

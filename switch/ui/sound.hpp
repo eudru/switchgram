@@ -1,4 +1,4 @@
-// Sporegram — the notification sound.
+// Switchgram — the notification sound.
 //
 // One sound, synthesised rather than shipped. A .wav in romfs would be another
 // asset to license and another file to keep in step with the build; two sine

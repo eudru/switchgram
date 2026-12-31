@@ -1,4 +1,4 @@
-// Sporegram — pictures in the conversation.
+// Switchgram — pictures in the conversation.
 
 #include "media.hpp"
 

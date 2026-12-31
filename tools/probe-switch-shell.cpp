@@ -1,4 +1,4 @@
-// Sporegram — shell probe: the two-pane layout, empty.
+// Switchgram — shell probe: the two-pane layout, empty.
 //
 // Deliberately self-contained. It answers the questions that must be settled
 // before twenty view files are moved onto a new backend, and each of them is
@@ -225,7 +225,7 @@ const std::vector<Row>& fixture_rows() {
         {"Банановое АИ (Nanobanana)", "Жалоба 1/3 Пользователь: @crrrypton", 3},
         {"канал украденных шуток", "Фотография", 2},
         {"Tech Talk", "Россияне массово жалуются на сбои Steam", 0},
-        {"Sporegram", "Порт дошёл до Telegram и завершил обмен", 0},
+        {"Switchgram", "Порт дошёл до Telegram и завершил обмен", 0},
     };
     return rows;
 }
@@ -390,7 +390,7 @@ int main(int, char**) {
         return EXIT_FAILURE;
     }
 
-    SDL_Window* window = SDL_CreateWindow("Sporegram", SDL_WINDOWPOS_CENTERED,
+    SDL_Window* window = SDL_CreateWindow("Switchgram", SDL_WINDOWPOS_CENTERED,
                                           SDL_WINDOWPOS_CENTERED, 1920, 1080,
                                           SDL_WINDOW_SHOWN);
     if (window == nullptr) {

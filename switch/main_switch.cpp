@@ -1,4 +1,4 @@
-// Sporegram — the Switch front end.
+// Switchgram — the Switch front end.
 //
 // Upstream's source/main.cpp is 938 lines, most of it 3DS lifecycle: the apt
 // hooks, sleep and shell-close handling, stereoscopy, and several smoke-test
@@ -42,7 +42,7 @@ namespace {
 // from one photograph instead of a round trip.
 bool g_show_pane_outlines = true;
 
-constexpr const char* kDataDir = "sdmc:/switch/sporegram";
+constexpr const char* kDataDir = "sdmc:/switch/switchgram";
 const std::string kSessionPath = std::string(kDataDir) + "/session.tgs";
 const std::string kRuntimePath = std::string(kDataDir) + "/runtime-state.tgs";
 const std::string kDraftPath = std::string(kDataDir) + "/drafts.tgs";
@@ -77,7 +77,7 @@ void draw_frame(const tg3ds::ui::TelegramUi& ui, SDL_Renderer* renderer) {
     // Start every frame on the whole surface. The list/conversation dispatch
     // moves to its panes; every other scene draws full-screen, which is what a
     // boot or login screen should do.
-    sporegram_pane(SPOREGRAM_PANE_FULL);
+    sporegram_pane(SWITCHGRAM_PANE_FULL);
 
     // The surface behind both panes. The panes clear themselves, but they do
     // not cover the whole screen — the 3DS's two panels are 400 and 320 wide
@@ -100,8 +100,8 @@ void draw_frame(const tg3ds::ui::TelegramUi& ui, SDL_Renderer* renderer) {
     SDL_RenderSetScale(renderer, 1.0f, 1.0f);
     if (g_show_pane_outlines) {
         const struct { int pane; Uint8 r, g, b; } marks[] = {
-            {SPOREGRAM_PANE_LEFT, 0xA6, 0xE3, 0xA1},   // Catppuccin green
-            {SPOREGRAM_PANE_RIGHT, 0x89, 0xB4, 0xFA},  // blue
+            {SWITCHGRAM_PANE_LEFT, 0xA6, 0xE3, 0xA1},   // Catppuccin green
+            {SWITCHGRAM_PANE_RIGHT, 0x89, 0xB4, 0xFA},  // blue
         };
         for (const auto& mark : marks) {
             int x = 0, y = 0, w = 0, h = 0;
@@ -133,7 +133,7 @@ int main(int, char**) {
     }
 
     SDL_Window* window =
-        SDL_CreateWindow("Sporegram", SDL_WINDOWPOS_CENTERED,
+        SDL_CreateWindow("Switchgram", SDL_WINDOWPOS_CENTERED,
                          SDL_WINDOWPOS_CENTERED, 1920, 1080, SDL_WINDOW_SHOWN);
     SDL_Renderer* renderer =
         window != nullptr

@@ -1,5 +1,5 @@
 // Host repro for the QR sign-in path: builds an AppController with no
-// session, starts it the way switch/main_sporegram.cpp does, pumps it like the
+// session, starts it the way switch/main_switchgram.cpp does, pumps it like the
 // frame loop and reports how long it takes to reach AuthQr with a QR url.
 //
 //   probe-login-qr <state-dir> [seconds] [proxy-link|direct] [--trace]

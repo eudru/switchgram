@@ -1,4 +1,4 @@
-// Sporegram — a log file on the SD card.
+// Switchgram — a log file on the SD card.
 //
 // A Switch has no console to print to, and a crash takes the screen with it. So
 // anything worth knowing after the fact has to be on the card before it

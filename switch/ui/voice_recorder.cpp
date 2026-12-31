@@ -1,4 +1,4 @@
-// Sporegram — recording a voice message on the console.
+// Switchgram — recording a voice message on the console.
 //
 // This is the Switch half of `tg3ds/ui/voice_recorder.hpp`. Everything below
 // the microphone is AAhead's own arrangement and is kept identical, because it
@@ -65,8 +65,8 @@ constexpr std::size_t kCaptureBufferBytes = 0x4000;
 // without bound would be a memory leak with a stop button.
 constexpr std::size_t kMaximumQueuedSamples = kEncodeRate * 2;
 
-const char* const kVoiceFolder = "sdmc:/switch/sporegram/voice";
-const char* const kVoicePrefix = "sdmc:/switch/sporegram/voice/";
+const char* const kVoiceFolder = "sdmc:/switch/switchgram/voice";
+const char* const kVoicePrefix = "sdmc:/switch/switchgram/voice/";
 
 enum class CaptureResult {
     NoData,
@@ -264,7 +264,7 @@ struct Recorder {
             return false;
         }
 
-        constexpr char kVendor[] = "Sporegram";
+        constexpr char kVendor[] = "Switchgram";
         std::array<std::uint8_t, 8 + 4 + sizeof(kVendor) - 1 + 4> tags{};
         std::memcpy(tags.data(), "OpusTags", 8);
         put_u32_le(tags.data() + 8,

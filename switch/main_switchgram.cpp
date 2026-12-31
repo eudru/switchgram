@@ -1,4 +1,4 @@
-// Sporegram — entry point.
+// Switchgram — entry point.
 //
 // Replaces both upstream's 3DS front end and the citro2d compatibility layer
 // that preceded this interface. Nothing from source/ui/ is linked: the views
@@ -38,7 +38,7 @@
 
 namespace {
 
-constexpr const char* kDataDir = "sdmc:/switch/sporegram";
+constexpr const char* kDataDir = "sdmc:/switch/switchgram";
 
 // ── Several accounts ────────────────────────────────────────────────────────
 //
@@ -51,7 +51,7 @@ constexpr const char* kDataDir = "sdmc:/switch/sporegram";
 // the controller, which is a fresh connection and a fresh model; two live
 // controllers would mean two MTProto sessions on a console whose heap is
 // already the tight resource here.
-constexpr const char* kActiveFile = "sdmc:/switch/sporegram/active-account";
+constexpr const char* kActiveFile = "sdmc:/switch/switchgram/active-account";
 constexpr int kMaxAccounts = 4;
 
 int read_active_account() {
@@ -71,8 +71,7 @@ void write_active_account(int account) {
     std::fclose(file);
 }
 
-// Account 0 keeps the original paths, so an existing installation carries on
-// exactly as it was rather than waking up logged out.
+// Account 0 uses the project root for its own session and cache paths.
 std::string account_dir(int account) {
     return account == 0 ? std::string(kDataDir)
                         : std::string(kDataDir) + "/account" +
@@ -83,7 +82,7 @@ std::string account_dir(int account) {
 // document, the dialog backup, its own error log. Pointing that one path at a
 // subdirectory keeps all of them out of the folder the user actually opens,
 // which otherwise fills with dozens of runtime-state.tgs.* files.
-constexpr const char* kCacheDir = "sdmc:/switch/sporegram/cache";
+constexpr const char* kCacheDir = "sdmc:/switch/switchgram/cache";
 std::string session_path_for(int account) {
     return account_dir(account) + "/session.tgs";
 }
@@ -140,24 +139,24 @@ void write_account_card(int account, const std::string& name) {
 // account it is registered to is still ours. Each user brings their own from
 // https://my.telegram.org/apps in a file they own:
 //
-//     sdmc:/switch/sporegram/api.txt
+//     sdmc:/switch/switchgram/api.txt
 //
 // The shapes that file can take are `parse_credentials`' business, and the host
 // suite covers them. This half only reads the bytes, and writes a commented
 // template when there is nothing there — typing a file from scratch on a
 // console is the step people give up at.
-constexpr const char* kCredentialsFile = "sdmc:/switch/sporegram/api.txt";
+constexpr const char* kCredentialsFile = "sdmc:/switch/switchgram/api.txt";
 
 constexpr const char* kCredentialsTemplate =
-    "# Sporegram needs its own Telegram application credentials.\n"
+    "# Switchgram needs its own Telegram application credentials.\n"
     "# 1. Open https://my.telegram.org  ->  API development tools\n"
     "# 2. Create an application. Any name will do.\n"
-    "# 3. Fill in the two values below and restart Sporegram.\n"
+    "# 3. Fill in the two values below and restart Switchgram.\n"
     "#\n"
-    "# Sporegram нужны свои ключи Telegram.\n"
+    "# Switchgram нужны свои ключи Telegram.\n"
     "# 1. Откройте https://my.telegram.org  ->  API development tools\n"
     "# 2. Создайте приложение, название любое.\n"
-    "# 3. Впишите два значения ниже и перезапустите Sporegram.\n"
+    "# 3. Впишите два значения ниже и перезапустите Switchgram.\n"
     "\n"
     "api_id=\n"
     "api_hash=\n";
@@ -304,7 +303,7 @@ std::string g_session_key_note;
 
 bool derive_session_key(std::array<std::uint8_t, 32>& key) {
     std::vector<std::uint8_t> material;
-    static constexpr char kTag[] = "sporegram/session-at-rest/v1";
+    static constexpr char kTag[] = "switchgram/session-at-rest/v1";
     material.insert(material.end(), kTag, kTag + sizeof(kTag) - 1);
 
     // 1. The device id. This is the real per-console value and it is not part
@@ -389,7 +388,7 @@ int main(int, char**) {
 
     // Nothing below creates this, and every store the client keeps — session,
     // runtime state, drafts, cache — is a file inside it. On a console that has
-    // never run Sporegram the directory does not exist, and every save fails
+    // never run Switchgram the directory does not exist, and every save fails
     // for a reason that reads like corruption rather than a missing folder.
     // Errors are ignored on purpose: the usual one is "already exists".
     (void)mkdir("sdmc:/switch", 0777);
@@ -408,7 +407,7 @@ int main(int, char**) {
     }
 
     SDL_Window* window =
-        SDL_CreateWindow("Sporegram", SDL_WINDOWPOS_CENTERED,
+        SDL_CreateWindow("Switchgram", SDL_WINDOWPOS_CENTERED,
                          SDL_WINDOWPOS_CENTERED, 1920, 1080, SDL_WINDOW_SHOWN);
     SDL_Renderer* renderer =
         window != nullptr
@@ -469,7 +468,7 @@ int main(int, char**) {
     // the same file.
     {
         tg3ds::platform::ProxyConfig proxy;
-        if (tg3ds::platform::load_proxy_file("sdmc:/switch/sporegram/proxy.txt",
+        if (tg3ds::platform::load_proxy_file("sdmc:/switch/switchgram/proxy.txt",
                                              proxy)) {
             tg3ds::platform::set_proxy(proxy);
             sporegram::log::line("proxy: " +

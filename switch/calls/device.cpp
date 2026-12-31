@@ -1,4 +1,4 @@
-// Sporegram — the microphone and the earpiece of a call.
+// Switchgram — the microphone and the earpiece of a call.
 //
 // Everything else about calls came across unchanged and is platform-neutral:
 // the signalling, the Diffie-Hellman exchange and its fingerprint, the relay

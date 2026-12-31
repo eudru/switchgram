@@ -1,9 +1,9 @@
-// Sporegram host preview — link-time stand-ins for the libnx services the
+// Switchgram host preview — link-time stand-ins for the libnx services the
 // interface calls. Every service "is not there": the UI then takes the same
 // fallbacks it takes on a console where that service did not answer.
 //
 // The one that does something is pl: the console's shared font is served from
-// a file named by SPOREGRAM_PREVIEW_FALLBACK_FONT (optional), so CJK fallback
+// a file named by SWITCHGRAM_PREVIEW_FALLBACK_FONT (optional), so CJK fallback
 // can be previewed when a suitable face is available on the host.
 
 #include <switch.h>
@@ -17,7 +17,7 @@
 
 #include "tg3ds/platform/network.hpp"
 
-#define UNAVAILABLE SPOREGRAM_HOST_UNAVAILABLE
+#define UNAVAILABLE SWITCHGRAM_HOST_UNAVAILABLE
 
 u64 armGetSystemTick(void) {
     using namespace std::chrono;
@@ -27,7 +27,7 @@ u64 armGetSystemTick(void) {
 }
 
 // ── pl ──────────────────────────────────────────────────────────────────────
-// SPOREGRAM_PREVIEW_FALLBACK_FONTS is a colon-separated list of font files;
+// SWITCHGRAM_PREVIEW_FALLBACK_FONTS is a colon-separated list of font files;
 // the first stands in for PlSharedFontType_Standard, the second for
 // ChineseSimplified, and so on in libnx's order. The console's Standard face
 // is where arrows (↑↓←→) and Japanese come from — NotoSans-Regular has
@@ -56,7 +56,7 @@ std::vector<unsigned char> slurp(const std::string& path) {
 
 Result plInitialize(PlServiceType) {
     g_shared_fonts.clear();
-    const char* list = std::getenv("SPOREGRAM_PREVIEW_FALLBACK_FONTS");
+    const char* list = std::getenv("SWITCHGRAM_PREVIEW_FALLBACK_FONTS");
     if (list == nullptr || *list == '\0') return UNAVAILABLE;
     std::string all(list);
     std::size_t start = 0;
@@ -164,7 +164,7 @@ Result romfsExit(void) { return 0; }
 //
 // source/platform/network.cpp is the console's socket layer and is not linked:
 // the preview never opens a connection. The interface only asks it the time.
-// The clock can be pinned (SPOREGRAM_PREVIEW_CLOCK_US) so renders are
+// The clock can be pinned (SWITCHGRAM_PREVIEW_CLOCK_US) so renders are
 // reproducible frame to frame.
 namespace tg3ds::platform {
 

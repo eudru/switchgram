@@ -1,11 +1,11 @@
 #!/bin/sh
-# Sporegram host preview: the real Switch interface (switch/ui) compiled for
+# Switchgram host preview: the real Switch interface (switch/ui) compiled for
 # the host, fed a fixture AppModel, rendered offscreen to PNG.
 #
 #   scripts/host-preview.sh [scene ...]      build (incremental) and render
 #   scripts/host-preview.sh --build-only     just build
 #
-# Output: $PREVIEW_OUT (default /var/minis/workspace/sporegram-preview)/*.png
+# Output: $PREVIEW_OUT (default /var/minis/workspace/switchgram-preview)/*.png
 # Objects: build-host-preview/ (ignored by .gitignore's /build-*/).
 #
 # Nothing below the interface is linked — no AppController, no MTProto, no
@@ -17,7 +17,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 HP="$ROOT/tools/host-preview"
 OUT="${HOST_PREVIEW_BUILD:-$ROOT/build-host-preview}"
-PNG_DIR="${PREVIEW_OUT:-/var/minis/workspace/sporegram-preview}"
+PNG_DIR="${PREVIEW_OUT:-/var/minis/workspace/switchgram-preview}"
 CXX="${CXX:-g++}"
 CC="${CC:-gcc}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 2)}"
@@ -26,11 +26,14 @@ mkdir -p "$OUT/obj" "$PNG_DIR"
 PKGS="sdl2 freetype2 libavformat libavcodec libavutil libswscale libswresample opus ogg zlib"
 PKG_CFLAGS=$(pkg-config --cflags $PKGS)
 PKG_LIBS=$(pkg-config --libs $PKGS)
+case "$(uname -s)" in
+    MSYS*|MINGW*|CYGWIN*) PKG_LIBS="$PKG_LIBS -lws2_32" ;;
+esac
 
 # __SWITCH__ selects the SDL texture paths in avatar_cache and the plain-row
 # pixel layout in image_decode — the host renders exactly what the console's
 # SDL backend renders. TG3DS_CRYPTO_MBEDTLS picks mbedtls over CommonCrypto.
-DEFINES="-D__SWITCH__ -DSPOREGRAM_HOST_PREVIEW -DTG3DS_CRYPTO_MBEDTLS -DTVG_STATIC -DMBEDTLS_ALLOW_PRIVATE_ACCESS"
+DEFINES="-D__SWITCH__ -DSWITCHGRAM_HOST_PREVIEW -DTG3DS_CRYPTO_MBEDTLS -DTVG_STATIC -DMBEDTLS_ALLOW_PRIVATE_ACCESS"
 INCLUDES="-I$HP -I$ROOT/include -I$ROOT/switch -I$ROOT/vendor/stb_image \
 -I$ROOT/vendor/libwebp/src -I$ROOT/vendor/thorvg/inc $PKG_CFLAGS"
 CXXFLAGS="-std=gnu++17 -O1 -g0 -w -include $HP/mbedtls_compat.h $DEFINES $INCLUDES"
@@ -60,7 +63,7 @@ if [ ! -f "$OUT/thorvg/libthorvg-minimal.a" ]; then
 fi
 
 # ── sources ────────────────────────────────────────────────────────────────
-# The same source/ui subset build-sporegram.sh names (TEXT_ENGINE,
+# The same source/ui subset build-switchgram.sh names (TEXT_ENGINE,
 # CONTROLLER_SERVICES, APP_STATE), the three app/ and mtproto/ files the shell
 # reaches into directly, all of switch/ui, and the preview itself.
 SOURCES=""
@@ -122,7 +125,7 @@ done
 for p in $pids; do wait "$p" || FAILED=$((FAILED + 1)); done
 [ "$FAILED" -eq 0 ] || { echo "$FAILED file(s) failed"; exit 1; }
 
-BIN="$OUT/sporegram-preview"
+BIN="$OUT/switchgram-preview"
 relink=0
 [ -f "$BIN" ] || relink=1
 for o in $OBJECTS; do [ "$o" -nt "$BIN" ] && relink=1; done
@@ -140,30 +143,34 @@ fi
 # simply relative paths whose first component is a directory named "romfs:" —
 # so a scratch directory with those two names is the whole filesystem shim.
 RUN="$OUT/run"
-rm -rf "$RUN/sdmc:"
-mkdir -p "$RUN/romfs:" "$RUN/sdmc:/switch/sporegram/cache"
+case "$(uname -s)" in
+    MSYS*|MINGW*|CYGWIN*) ROMFS_DIR=romfs; SDMC_DIR=sdmc ;;
+    *) ROMFS_DIR='romfs:'; SDMC_DIR='sdmc:' ;;
+esac
+rm -rf "$RUN/$SDMC_DIR"
+mkdir -p "$RUN/$ROMFS_DIR" "$RUN/$SDMC_DIR/switch/switchgram/cache"
 for asset in NotoSans-Regular.ttf Telegram3DS-Bold.ttf Telegram3DS-Italic.ttf \
              Telegram3DS-Mono.ttf twemoji-17.pack; do
-    ln -sf "$ROOT/assets/$asset" "$RUN/romfs:/$asset"
+    ln -sf "$ROOT/assets/$asset" "$RUN/$ROMFS_DIR/$asset"
 done
 
 # The console's shared system font is the fallback for arrows and CJK. On the
 # host any face that has them will do; DejaVu Sans (apk add font-dejavu) is
 # the default. Colon-separated, one per libnx PlSharedFontType slot.
-if [ -z "${SPOREGRAM_PREVIEW_FALLBACK_FONTS:-}" ]; then
+if [ -z "${SWITCHGRAM_PREVIEW_FALLBACK_FONTS:-}" ]; then
     for f in /usr/share/fonts/dejavu/DejaVuSans.ttf \
              /usr/share/fonts/TTF/DejaVuSans.ttf \
              /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; do
-        if [ -f "$f" ]; then SPOREGRAM_PREVIEW_FALLBACK_FONTS=$f; break; fi
+        if [ -f "$f" ]; then SWITCHGRAM_PREVIEW_FALLBACK_FONTS=$f; break; fi
     done
-    [ -n "${SPOREGRAM_PREVIEW_FALLBACK_FONTS:-}" ] || \
+    [ -n "${SWITCHGRAM_PREVIEW_FALLBACK_FONTS:-}" ] || \
         echo "note: no DejaVuSans.ttf (apk add font-dejavu) — arrows in hints will be boxes"
 fi
-export SPOREGRAM_PREVIEW_FALLBACK_FONTS="${SPOREGRAM_PREVIEW_FALLBACK_FONTS:-}"
+export SWITCHGRAM_PREVIEW_FALLBACK_FONTS="${SWITCHGRAM_PREVIEW_FALLBACK_FONTS:-}"
 
 # A photo message in Алиса's chat, when a picture is available.
-if [ -z "${SPOREGRAM_PREVIEW_PHOTO:-}" ] && [ -f "$ROOT/screenshots/02_voice.jpg" ]; then
-    export SPOREGRAM_PREVIEW_PHOTO="$ROOT/screenshots/02_voice.jpg"
+if [ -z "${SWITCHGRAM_PREVIEW_PHOTO:-}" ] && [ -f "$ROOT/screenshots/02_voice.jpg" ]; then
+    export SWITCHGRAM_PREVIEW_PHOTO="$ROOT/screenshots/02_voice.jpg"
 fi
 
 echo "── rendering"

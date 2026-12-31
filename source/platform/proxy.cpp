@@ -549,7 +549,7 @@ bool load_proxy_file(const std::string& path, ProxyConfig& out) {
 
 bool save_proxy_file(const std::string& path, const ProxyConfig& config) {
     std::ostringstream body;
-    body << "# Sporegram proxy settings\n";
+    body << "# Switchgram proxy settings\n";
     body << "type=" << type_name(config.type) << "\n";
     body << "host=" << config.host << "\n";
     body << "port=" << config.port << "\n";
@@ -1173,7 +1173,7 @@ struct ProxyTransport::Impl {
             case ProxyType::Http: {
                 const std::string endpoint = dc_endpoint();
                 std::string request = "CONNECT " + endpoint + " HTTP/1.1\r\nHost: " + endpoint +
-                                      "\r\nUser-Agent: Sporegram\r\nProxy-Connection: Keep-Alive\r\n";
+                                      "\r\nUser-Agent: Switchgram\r\nProxy-Connection: Keep-Alive\r\n";
                 if (!config.username.empty() || !config.password.empty()) {
                     request += "Proxy-Authorization: Basic " +
                                base64_basic(config.username, config.password) + "\r\n";

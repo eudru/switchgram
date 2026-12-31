@@ -1,4 +1,4 @@
-// Sporegram — pictures in the conversation.
+// Switchgram — pictures in the conversation.
 //
 // Two sources, in order of what is available:
 //

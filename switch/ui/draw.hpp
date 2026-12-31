@@ -1,4 +1,4 @@
-// Sporegram — the drawing layer for the Switch interface.
+// Switchgram — the drawing layer for the Switch interface.
 //
 // SDL2 for shapes, freetype for glyphs. No citro2d and no compatibility layer:
 // this interface is composed for one wide screen, so it draws against the

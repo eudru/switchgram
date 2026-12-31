@@ -1,4 +1,4 @@
-// Sporegram — Universal-Core's "gui.hpp" as the Switch build sees it.
+// Switchgram — Universal-Core's "gui.hpp" as the Switch build sees it.
 //
 // Universal-Core is a 3DS/DS library: it owns citro3d render targets, the two
 // physical screens and the console's font loader, none of which exist here. The

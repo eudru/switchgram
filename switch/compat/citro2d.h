@@ -1,4 +1,4 @@
-// Sporegram — <citro2d.h> as the Switch build sees it: the same API, backed by
+// Switchgram — <citro2d.h> as the Switch build sees it: the same API, backed by
 // SDL2.
 //
 // The whole UI layer draws through citro2d, but it uses a remarkably small
@@ -157,13 +157,13 @@ void C2D_DrawText(const C2D_Text* text, int flags, float x, float y, float z,
 //
 // Only the draw dispatch calls this, to say which pane a view belongs in.
 
-#define SPOREGRAM_PANE_LEFT 0
-#define SPOREGRAM_PANE_RIGHT 1
+#define SWITCHGRAM_PANE_LEFT 0
+#define SWITCHGRAM_PANE_RIGHT 1
 // The whole surface. Boot, login, settings and the media viewer are not part of
 // the list/conversation pair and leave the dispatch before it, so they want the
 // screen rather than a pane. The front end selects this at the start of every
 // frame, and only the paired dispatch moves away from it.
-#define SPOREGRAM_PANE_FULL 2
+#define SWITCHGRAM_PANE_FULL 2
 
 extern "C" void sporegram_pane(int pane);
 

@@ -1,4 +1,4 @@
-// Sporegram — the on-screen composer.
+// Switchgram — the on-screen composer.
 //
 // This exists instead of the console's own keyboard for one reason: `swkbd`
 // returns a **string**, and a Telegram message is text *plus entities*. Bold,

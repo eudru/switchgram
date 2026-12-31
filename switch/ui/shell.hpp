@@ -1,4 +1,4 @@
-// Sporegram — the Switch interface shell.
+// Switchgram — the Switch interface shell.
 //
 // Two panes: the chat list on the left, the open conversation on the right,
 // both live at once. That is the arrangement a 16:9 screen wants, and it is why

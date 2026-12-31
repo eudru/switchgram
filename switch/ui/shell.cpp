@@ -1,4 +1,4 @@
-// Sporegram — the Switch interface shell.
+// Switchgram — the Switch interface shell.
 
 #include "shell.hpp"
 
@@ -318,7 +318,7 @@ Shell::Shell(const tg3ds::AppModel& model) : model_(model) {
     // settings cannot be reached without an account. Reading them twice is
     // harmless — `settings_open` checks the same flag.
     preferences_loaded_ = true;
-    preferences_path_ = "sdmc:/switch/sporegram/preferences.bin";
+    preferences_path_ = "sdmc:/switch/switchgram/preferences.bin";
     // `UiPreferences` defaults its language to 0, which in its own numbering
     // is **English** — upstream exposes only English until a translation
     // exists. This client is Russian first, so the default is set before the
@@ -334,7 +334,7 @@ Shell::Shell(const tg3ds::AppModel& model) : model_(model) {
     // A stored passcode locks the screen before anything is drawn. Read here
     // rather than lazily: the first frame must already be the lock, or the
     // conversation behind it flashes up for an instant.
-    if (std::FILE* file = std::fopen("sdmc:/switch/sporegram/passcode.bin",
+    if (std::FILE* file = std::fopen("sdmc:/switch/switchgram/passcode.bin",
                                      "rb")) {
         std::vector<std::uint8_t> stored(48);
         const std::size_t read =
@@ -2854,7 +2854,7 @@ constexpr std::size_t kSettingsSectionCount = 9;
 constexpr float kSettingsRowHeight = 60.0f;
 constexpr float kSettingsRowGap = 6.0f;
 
-const char* const kProxyFile = "sdmc:/switch/sporegram/proxy.txt";
+const char* const kProxyFile = "sdmc:/switch/switchgram/proxy.txt";
 
 // The About page's three codes. Kept here rather than spelled into the drawing
 // so the address a scanner reads and the address a person copies by hand are
@@ -2867,16 +2867,15 @@ struct AboutCode {
     const char* note_en;
 };
 constexpr AboutCode kAboutCodes[] = {
-    {"Поддержать на Boosty", "Support on Boosty", "https://boosty.to/fspores",
-     "Подписка и разовый донат", "Subscription or a one-off"},
-    {"USDT · сеть TRON", "USDT · TRON network",
-     "TZ5kQSx4HSe8GWr9SfVunYJDofcGLtPWZ7",
-     // Worth the line: USDT sent over the wrong chain to this address is gone,
-     // and the address alone does not say which chain it belongs to.
-     "Только TRC-20 — другая сеть потеряет перевод",
-     "TRC-20 only — another network loses the transfer"},
-    {"Канал автора", "The author's channel", "https://t.me/fspores",
-     "Новости сборок", "Build news"},
+    {"Исходный код Switchgram", "Switchgram source code",
+     "https://github.com/eudru/switchgram", "Открыть проект на GitHub",
+     "Open the project on GitHub"},
+    {"Основа клиента", "Client foundation",
+     "https://github.com/fungalspores/sporegram",
+     "MTProto-клиент Sporegram", "Sporegram's MTProto client"},
+    {"Исходный проект AAhead", "AAhead upstream project",
+     "https://github.com/Memetrix/telegram-3ds", "Основа MTProto и логики",
+     "Source of the MTProto and app layers"},
 };
 constexpr std::size_t kAboutCodeCount =
     sizeof(kAboutCodes) / sizeof(kAboutCodes[0]);
@@ -3220,7 +3219,7 @@ void Shell::settings_activate(std::size_t row, int delta) {
                     // the settings are behind the lock.
                     passcode_salt_.clear();
                     passcode_hash_.clear();
-                    (void)std::remove("sdmc:/switch/sporegram/passcode.bin");
+                    (void)std::remove("sdmc:/switch/switchgram/passcode.bin");
                     notice_ = tr("Код-пароль снят", "Passcode removed");
                     notice_until_ms_ = now_ms() + 5000;
                 }
@@ -3433,8 +3432,8 @@ std::string Shell::proxy_row_caption(ProxyRowId id) const {
             return tr("tg://proxy?…, t.me/socks?…, socks5://… или http://…",
                       "tg://proxy?…, t.me/socks?…, socks5://… or http://…");
         case ProxyRowId::LoadFile:
-            return tr("/switch/sporegram/proxy.txt — ссылка tg:// или строки key=value",
-                      "/switch/sporegram/proxy.txt — a tg:// link or key=value lines");
+            return tr("/switch/switchgram/proxy.txt — ссылка tg:// или строки key=value",
+                      "/switch/switchgram/proxy.txt — a tg:// link or key=value lines");
         case ProxyRowId::Save:
             return proxy_dirty_
                        ? tr("Есть несохранённые изменения",
@@ -3640,8 +3639,8 @@ void Shell::proxy_activate(std::size_t row, int delta) {
                               : std::string{tr("В файле прокси выключен",
                                                "The file turns the proxy off")};
             } else {
-                notice_ = tr("Нет файла /switch/sporegram/proxy.txt",
-                             "No /switch/sporegram/proxy.txt on the card");
+                notice_ = tr("Нет файла /switch/switchgram/proxy.txt",
+                             "No /switch/switchgram/proxy.txt on the card");
             }
             notice_until_ms_ = now_ms() + 6000;
             break;
@@ -3881,7 +3880,7 @@ void Shell::draw_about(float x, float y, float w, float h) const {
     }
 
     const std::string about =
-        std::string{tr("Sporegram ", "Sporegram ")} +
+        std::string{tr("Switchgram ", "Switchgram ")} +
         tg3ds::app::kVersionNumber +
         tr(" — Telegram для Nintendo Switch. Транспорт и прикладной "
            "слой — AAhead, GPL-3.0.",
@@ -4057,9 +4056,9 @@ void Shell::draw_settings() const {
                    h - head - 56.0f - 30.0f);
         d::text(left_w + t::metric::kPadding, h - 26.0f, t::type::kMeta,
                 t::kOverlay0,
-                tr("Sporegram · Telegram для Nintendo Switch  ·  приватность, "
+                tr("Switchgram · Telegram для Nintendo Switch  ·  приватность, "
                    "устройства и папки пока не реализованы",
-                   "Sporegram · Telegram for Nintendo Switch  ·  privacy, "
+                   "Switchgram · Telegram for Nintendo Switch  ·  privacy, "
                    "devices and folders are not implemented yet"));
         return;
     }
@@ -4189,7 +4188,7 @@ void Shell::draw_settings() const {
     }
 
     d::text(left_w + t::metric::kPadding, h - 26.0f, t::type::kMeta,
-            t::kOverlay0, tr("Sporegram · Telegram для Nintendo Switch", "Sporegram · Telegram for Nintendo Switch"));
+            t::kOverlay0, tr("Switchgram · Telegram для Nintendo Switch", "Switchgram · Telegram for Nintendo Switch"));
 }
 
 // ── The application passcode, frame 08 ──────────────────────────────────────
@@ -4214,7 +4213,7 @@ constexpr const char* kPasscodeLabels[] = {"A", "B",  "X",  "Y",
 constexpr std::size_t kPasscodeButtonCount = 8;
 constexpr std::size_t kPasscodeLength = 4;
 
-const char* kPasscodeFile = "sdmc:/switch/sporegram/passcode.bin";
+const char* kPasscodeFile = "sdmc:/switch/switchgram/passcode.bin";
 
 }  // namespace
 
@@ -4712,7 +4711,7 @@ void Shell::handle_touch(float x, float y, bool pressed, bool released) {
 
 namespace {
 
-const char* kMutedFile = "sdmc:/switch/sporegram/muted.bin";
+const char* kMutedFile = "sdmc:/switch/switchgram/muted.bin";
 
 // `PeerProfileInfo::kind` comes from the application layer as its own word.
 // These are the four it uses, in the language the interface speaks.
@@ -6059,7 +6058,7 @@ void Shell::voice_start() {
     }
     // The controller only accepts a path under its own voice folder, and
     // refuses anything with "..", so the name is a number and nothing else.
-    voice_path_ = std::string{"sdmc:/switch/sporegram/voice/"} +
+    voice_path_ = std::string{"sdmc:/switch/switchgram/voice/"} +
                   std::to_string(now_ms()) + ".ogg";
     std::string error;
     if (!tg3ds::ui::start_voice_recorder(voice_path_, error)) {
@@ -6779,10 +6778,7 @@ void Shell::draw_chat_list(float x, float w) const {
     // its tabs, then the rows.
     const float pane_top = 0.0f;
     const float body_top = t::metric::kListHeaderHeight;
-    // A ramp, not a fill. The mockups ground every frame in one and it is the
-    // single cheapest thing that stops a dark interface looking unfinished.
-    d::vgradient(x, pane_top, w, h - pane_top, t::kMantle,
-                 t::Color{0x15, 0x17, 0x23, 0xFF});
+    d::rect(x, pane_top, w, h - pane_top, t::kMantle);
     draw_list_header(x, w);
     // The seam between the two panes, drawn once here rather than twice.
     d::rect(x + w - 1.0f, pane_top, 1.0f, h - pane_top, t::kSurface1);
@@ -6818,20 +6814,13 @@ void Shell::draw_chat_list(float x, float w) const {
         touch_region(x, y, w, row_h, Touch::Dialog, index);
 
         if (selected) {
-            // The selected row: a lifted ground and an accent ring while the
-            // list has the focus; a quieter fill when the conversation has it,
-            // so the open chat stays findable without competing.
+            // Use one quiet surface and a slim rail to show selection.
             const float sel_x = x + 6.0f;
             const float sel_w = w - 12.0f;
-            d::rounded(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 10.0f,
-                       focused ? t::kOutgoing : t::kSurface0);
-            if (focused) {
-                d::ring(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 10.0f, 2.0f,
-                        t::kMauve);
-            } else {
-                d::rounded(sel_x, y + 14.0f, 3.0f, row_h - 28.0f, 1.5f,
-                           t::kMauve);
-            }
+            d::rounded(sel_x, y + 2.0f, sel_w, row_h - 4.0f, 8.0f,
+                       focused ? t::kSurface0 : t::kSurface2);
+            d::rounded(sel_x + 4.0f, y + 13.0f, 2.0f, row_h - 26.0f, 1.0f,
+                       focused ? t::kMauve : t::kSurface1);
         } else if (index + 1 < model_.dialogs.size() && index + 1 != cursor_) {
             // A hairline between rows, inset to the text column, which is what
             // lets a denser list still read as separate rows.
@@ -6840,7 +6829,7 @@ void Shell::draw_chat_list(float x, float w) const {
                     y + row_h - 1.0f,
                     w - t::metric::kPadding * 2.0f -
                         t::metric::kAvatarRadius * 2.0f - 13.0f,
-                    1.0f, t::Color{0x2A, 0x2D, 0x3B, 0xFF});
+                    1.0f, t::kSurface1);
         }
 
         const float avatar_cx = x + t::metric::kPadding + t::metric::kAvatarRadius;
@@ -7029,52 +7018,18 @@ void Shell::draw_conversation(float x, float w) const {
         draw_status_corner(x + w - t::metric::kPadding, bar_h / 2.0f);
         const float body_bottom = h - t::metric::kComposeHeight;
         const float cx = x + w / 2.0f;
-        const float cy = (bar_h + body_bottom) / 2.0f - 40.0f;
-        const float r = 46.0f;
-        d::circle(cx, cy - 40.0f, r + 10.0f,
-                  t::Color{t::kMauve.r, t::kMauve.g, t::kMauve.b, 0x14});
-        d::circle(cx, cy - 40.0f, r, t::kOutgoing);
-        d::ring_circle(cx, cy - 40.0f, r, 3.0f, t::kMauve);
-        d::text(cx - d::measure(44.0f, "S", d::Face::Bold) / 2.0f,
-                cy - 40.0f - 44.0f * 0.68f, 44.0f, t::kTeal, "S", d::Face::Bold);
+        const float cy = (bar_h + body_bottom) / 2.0f;
 
         const std::string title = tr("Выберите чат", "Choose a chat");
         d::text(cx - d::measure(t::type::kTitle, title, d::Face::Bold) / 2.0f,
-                cy + 22.0f, t::type::kTitle, t::kText, title, d::Face::Bold);
+                cy - 7.0f, t::type::kTitle, t::kText, title, d::Face::Bold);
         const std::string sub =
             model_.connected
                 ? tr("Переписка откроется здесь", "The conversation opens here")
                 : tr("Ждём соединения с Telegram…",
                      "Waiting for Telegram to connect…");
-        d::text(cx - d::measure(t::type::kPreview, sub) / 2.0f, cy + 56.0f,
+        d::text(cx - d::measure(t::type::kPreview, sub) / 2.0f, cy + 25.0f,
                 t::type::kPreview, t::kSubtext0, sub);
-
-        struct Tip {
-            const char* key;
-            const char* what;
-        };
-        const Tip kTips[] = {
-            {"A", tr("открыть чат", "open a chat")},
-            {"L/R", tr("разделы", "sections")},
-            {"+", tr("настройки и прокси", "settings and proxy")},
-            {"-", tr("все кнопки", "all buttons")},
-        };
-        float total = 0.0f;
-        for (const Tip& tip : kTips) {
-            total += cap_width(tip.key, t::type::kLabel) * 26.0f /
-                         t::metric::kKeyCapHeight +
-                     8.0f + d::measure(t::type::kMeta, tip.what) + 22.0f;
-        }
-        total -= 22.0f;
-        float tx = cx - total / 2.0f;
-        const float tip_cy = cy + 112.0f;
-        for (const Tip& tip : kTips) {
-            tx += draw_cap(tx, tip_cy, tip.key, false, t::type::kLabel, 26.0f) +
-                  8.0f;
-            d::text(tx, tip_cy - t::type::kMeta * 0.66f, t::type::kMeta,
-                    t::kSubtext0, tip.what);
-            tx += d::measure(t::type::kMeta, tip.what) + 22.0f;
-        }
         return;
     }
 
@@ -7086,7 +7041,7 @@ void Shell::draw_conversation(float x, float w) const {
 
     // Inside a forum the topic is what the reader is in; the group's name is
     // one step back and already on the row they came through.
-    std::string title = std::string{"Sporegram"};
+    std::string title = std::string{"Switchgram"};
     if (open) {
         title = model_.dialogs[model_.selected_dialog].title;
         if (model_.forum_open && !model_.active_topic_title.empty()) {
@@ -8598,7 +8553,7 @@ void Shell::draw_list_header(float x, float w) const {
     // With one account the product; with several, which of them this is —
     // and once the account has a name, the name is the more useful answer.
     const std::string who = model_.account_name.empty()
-                                ? std::string{"Sporegram"}
+                                ? std::string{"Switchgram"}
                                 : model_.account_name;
     d::text(text_x, mark_cy - 21.0f, t::type::kName, t::kText,
             d::elide(t::type::kName, who, text_w, d::Face::Bold),
@@ -8676,14 +8631,12 @@ void Shell::draw_list_header(float x, float w) const {
         const float tab_w = widths[i];
         if (tx >= strip_end) break;
         const bool active = i == here;
-        const float tab_h = 26.0f;
-        const float tab_y = cy - tab_h / 2.0f;
         if (active) {
-            d::rounded(tx, tab_y, tab_w, tab_h, tab_h / 2.0f, t::kOutgoing);
-            d::ring(tx, tab_y, tab_w, tab_h, tab_h / 2.0f, 1.5f, t::kMauve);
+            d::rect(tx + tab_pad, band + strip - 3.0f,
+                    std::max(0.0f, tab_w - tab_pad * 2.0f), 2.0f, t::kMauve);
         }
         d::text(tx + tab_pad, cy - size * 0.68f, size,
-                active ? t::kText : t::kSubtext0, labels[i]);
+                active ? t::kBlue : t::kSubtext0, labels[i]);
         touch_region(tx, band, tab_w, strip, Touch::Section, i);
         tx += tab_w + 2.0f;
     }
@@ -8808,7 +8761,7 @@ void Shell::draw_exit_confirm() const {
     // another — and a question that hides what it is about is a worse question.
     d::rect(0, 0, w, h, t::Color{0x0B, 0x0C, 0x13, 0xCC});
 
-    std::string title = tr("Выйти из Sporegram?", "Quit Sporegram?");
+    std::string title = tr("Выйти из Switchgram?", "Quit Switchgram?");
     std::string body = tr("Сессия останется — в следующий раз вход не нужен.", "The session stays — no sign-in next time.");
     if (delete_chat_confirm_) {
         title = tr("Удалить чат?", "Delete this chat?");
@@ -9380,7 +9333,7 @@ void Shell::draw_api_setup(float qr_x, float qr_top, float qr_side) const {
         line_y += 26.0f;
     }
 
-    const std::string path = "/switch/sporegram/api.txt";
+    const std::string path = "/switch/switchgram/api.txt";
     d::text((w - d::measure(t::type::kBody, path, d::Face::Mono)) / 2.0f,
             line_y + 4.0f, t::type::kBody, t::kTeal, path, d::Face::Mono);
     line_y += 34.0f;
@@ -9391,7 +9344,7 @@ void Shell::draw_api_setup(float qr_x, float qr_top, float qr_side) const {
     line_y += 28.0f;
 
     const std::string restart =
-        tr("4.  Перезапустите Sporegram", "4.  Restart Sporegram");
+        tr("4.  Перезапустите Switchgram", "4.  Restart Switchgram");
     d::text((w - d::measure(t::type::kPreview, restart)) / 2.0f, line_y,
             t::type::kPreview, t::kSubtext1, restart);
 
@@ -9418,7 +9371,7 @@ void Shell::draw_login() const {
 
     // The wordmark, then the code, then what to do with it — read top to bottom
     // in the order the user needs them.
-    const std::string brand = "Sporegram";
+    const std::string brand = "Switchgram";
     {
         const float mark = 30.0f;
         const float brand_w = d::measure(t::type::kTitle, brand, d::Face::Bold);

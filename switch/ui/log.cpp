@@ -1,4 +1,4 @@
-// Sporegram — a log file on the SD card.
+// Switchgram — a log file on the SD card.
 
 #include "log.hpp"
 

@@ -1,7 +1,7 @@
 <!--
   Upstream's own readme, kept as it was.
 
-  Sporegram is a Nintendo Switch port of this project; its readme took the
+  Switchgram is based on Sporegram, a Nintendo Switch port of this project; its readme took the
   repository root. This file is here so the original description, its own
   words and its own links survive the port rather than being replaced by it.
 

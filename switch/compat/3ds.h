@@ -1,4 +1,4 @@
-// Sporegram — <3ds.h> as the Switch build sees it.
+// Switchgram — <3ds.h> as the Switch build sees it.
 //
 // Twenty-six files in the UI layer include <3ds.h> or <citro2d.h> without a
 // platform guard. Editing every one of them would mean twenty-six conflicts

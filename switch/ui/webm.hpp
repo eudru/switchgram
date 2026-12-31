@@ -1,4 +1,4 @@
-// Sporegram — video stickers.
+// Switchgram — video stickers.
 //
 // Telegram has three sticker formats and this is the third: WebM, which is VP9
 // (sometimes VP8) video in a Matroska container. Neither libwebp nor thorvg

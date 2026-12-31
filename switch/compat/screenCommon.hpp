@@ -1,4 +1,4 @@
-// Sporegram — Universal-Core's "screenCommon.hpp" as the Switch build sees it.
+// Switchgram — Universal-Core's "screenCommon.hpp" as the Switch build sees it.
 //
 // Upstream declares the three citro3d render targets the 3DS draws into: the
 // top screen, its right eye, and the touch screen. A Switch has one surface and

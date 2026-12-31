@@ -1,4 +1,4 @@
-// Sporegram — text entry through the console's own keyboard.
+// Switchgram — text entry through the console's own keyboard.
 
 #include "keyboard.hpp"
 

@@ -1,4 +1,4 @@
-// Sporegram — the citro2d surface, implemented on SDL2 and freetype.
+// Switchgram — the citro2d surface, implemented on SDL2 and freetype.
 //
 // See switch/compat/citro2d.h for why this exists and what deliberately
 // differs. In short: the UI layer uses about twenty citro2d calls, all plain
@@ -454,8 +454,8 @@ extern "C" void sporegram_gfx_layout(int width, int height) {
 }
 
 extern "C" void sporegram_pane_rect(int pane, int* x, int* y, int* w, int* h) {
-    const Pane& p = pane == SPOREGRAM_PANE_LEFT    ? g_left
-                    : pane == SPOREGRAM_PANE_RIGHT ? g_right
+    const Pane& p = pane == SWITCHGRAM_PANE_LEFT    ? g_left
+                    : pane == SWITCHGRAM_PANE_RIGHT ? g_right
                                                    : g_full;
     // The pane spans both of its surfaces: top plus bottom.
     if (x != nullptr) *x = p.top.viewport.x;
@@ -468,8 +468,8 @@ extern "C" float sporegram_scale() { return g_left.top.scale; }
 
 extern "C" void sporegram_pane(int pane) {
     switch (pane) {
-        case SPOREGRAM_PANE_LEFT: g_active = &g_left; break;
-        case SPOREGRAM_PANE_RIGHT: g_active = &g_right; break;
+        case SWITCHGRAM_PANE_LEFT: g_active = &g_left; break;
+        case SWITCHGRAM_PANE_RIGHT: g_active = &g_right; break;
         default: g_active = &g_full; break;
     }
 }

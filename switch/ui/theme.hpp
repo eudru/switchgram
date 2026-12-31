@@ -1,4 +1,4 @@
-// Sporegram — palette and metrics for the Switch interface.
+// Switchgram — palette and metrics for the Switch interface.
 //
 // Sizes are in design units, which are 720p pixels: the interface is laid out
 // for a handheld screen and multiplied by Draw::scale() when docked (1080/720 =
@@ -16,23 +16,8 @@
 
 namespace sporegram::theme {
 
-// ── Nocturne ─────────────────────────────────────────────────────────────────
-// From the Switch Telegram mockups: a near-neutral blue-grey ground with a
-// single blurple accent used as a line and a glow, never as a flood. Values are
-// taken from the mockups themselves rather than from the design system's
-// stylesheet, because the mockups are what has to be matched.
-//
-// The role *names* are the ones the rest of this interface already uses, so
-// this is a token swap in one file rather than a rename across every call site.
-// What each name means here:
-//
-//   kCrust    the bars, top and bottom          kBase     conversation ground
-//   kMantle   the list ground                   kSurface0 focused row, fields
-//   kSurface1 hairline borders                  kSurface2 chips and counters
-//   kMauve    the accent                        kOverlay0 the dimmest label
-//
-// This replaces Catppuccin Mocha. The palette is no longer shared with SSBot;
-// the mockups are their own design language and asked for it.
+// Minimal dark palette for a wide console screen. Neutral surfaces carry most
+// of the interface; one calm blue accent marks focus, links and unread state.
 
 struct Color {
     std::uint8_t r, g, b, a;
@@ -44,61 +29,48 @@ constexpr Color rgb(std::uint32_t hex, std::uint8_t alpha = 0xFF) {
                  static_cast<std::uint8_t>(hex & 0xFF), alpha};
 }
 
-constexpr Color kBase = rgb(0x161826);        // the ground, everywhere
-constexpr Color kMantle = rgb(0x1B1D2B);      // the list, a step off the ground
-constexpr Color kCrust = rgb(0x232532);       // bars and panels
-constexpr Color kSurface0 = rgb(0x2C2F3E);    // focused row, input field
-constexpr Color kSurface1 = rgb(0x3F424D);    // hairlines and outlines
-constexpr Color kSurface2 = rgb(0x292B31);    // chips, unread counters
-constexpr Color kOverlay0 = rgb(0x75798C);    // the dimmest legible label
-constexpr Color kText = rgb(0xE9E9ED);
-constexpr Color kSubtext1 = rgb(0xB2B6CA);    // body text off the accent
-constexpr Color kSubtext0 = rgb(0x9397AB);    // previews, timestamps
-constexpr Color kMauve = rgb(0x9184D9);       // the accent: focus, badges
-constexpr Color kBlue = rgb(0xB5ABFC);        // accent-400, links
-constexpr Color kTeal = rgb(0xD2CEFD);        // accent-300, text-size accent
-// neutral-300 — the mockups' colour for the letter inside a key cap and for a
-// caption that belongs to a live binding. One step brighter than kSubtext1,
-// which is what separates "you can press this" from "this is a label".
-constexpr Color kCapText = rgb(0xCFD3E5);
+constexpr Color kBase = rgb(0x0E1621);        // conversation ground
+constexpr Color kMantle = rgb(0x17212B);      // chat list and navigation
+constexpr Color kCrust = rgb(0x111B25);       // headers and footer
+constexpr Color kSurface0 = rgb(0x202B36);    // selected row and input fields
+constexpr Color kSurface1 = rgb(0x263442);    // quiet separators
+constexpr Color kSurface2 = rgb(0x1B2732);    // chips and counters
+constexpr Color kOverlay0 = rgb(0x718295);    // secondary labels
+constexpr Color kText = rgb(0xF3F6F8);
+constexpr Color kSubtext1 = rgb(0xB7C4D0);
+constexpr Color kSubtext0 = rgb(0x8798A8);
+constexpr Color kMauve = rgb(0x5CA7E8);       // primary focus accent
+constexpr Color kBlue = rgb(0x79BDF2);        // links and unread state
+constexpr Color kTeal = rgb(0xB8DDF8);        // text on accent surfaces
+// Active key captions need a little more contrast than secondary labels.
+constexpr Color kCapText = rgb(0xD7E8F5);
 
-// The ground is a ramp, not a fill: the mockups paint every frame with
-// `radial-gradient(120% 90% at 8% 0%, #1e2132, #161826 55%, #12131f)`. Drawn
-// here as a vertical one — the horizontal term is barely two values wide at
-// this size, and a vertical ramp is sixteen fills instead of a shader.
-constexpr Color kGroundTop = rgb(0x1E2132);
-constexpr Color kGroundBottom = rgb(0x12131F);
+// Kept as separate tokens so media and modal surfaces can share a flat ground.
+constexpr Color kGroundTop = rgb(0x0E1621);
+constexpr Color kGroundBottom = rgb(0x0E1621);
 
-// A scrim over whatever does not have the focus. The mockups dim the chat list
-// to 60% the moment the conversation takes over, and that one change says
-// where the buttons will go better than any caption.
-constexpr Color kScrim = rgb(0x12131F, 0x6E);
-constexpr Color kGreen = rgb(0x8FD1A8);       // delivered, online
-constexpr Color kYellow = rgb(0xD9C98A);      // pending
-constexpr Color kRed = rgb(0xD98A98);         // failure
-constexpr Color kPeach = rgb(0xA7A1DB);       // the second accent role
+// Quietly dims the pane that is not currently active.
+constexpr Color kScrim = rgb(0x0A1119, 0x80);
+constexpr Color kGreen = rgb(0x64C58B);       // delivered, online
+constexpr Color kYellow = rgb(0xD6AE62);      // pending
+constexpr Color kRed = rgb(0xE06C75);         // failure
+constexpr Color kPeach = rgb(0x95B5D0);
 
-// The saturated ground the mockups use for presence — a section divider, not a
-// fill. Never spread over a large area.
-constexpr Color kSection = rgb(0x262A60);
-constexpr Color kSectionGlow = rgb(0x353B80);
+// Subtle section and focus surfaces.
+constexpr Color kSection = rgb(0x172A3A);
+constexpr Color kSectionGlow = rgb(0x203B52);
 
-// Bubbles. The accent carries at low weight rather than a flat fill, so a long
-// conversation does not become a wall of purple.
-constexpr Color kOutgoing = rgb(0x2B2741);    // accent-900
-constexpr Color kIncoming = rgb(0x232532);
-// The hairline around a bubble. The mockups outline both kinds — `0 0 0 1px
-// #3f424d` and `#423a6a` — and without it a bubble on the gradient ground has
-// no edge at all at the top of the screen, where the two values meet.
-constexpr Color kIncomingEdge = rgb(0x3F424D);
-constexpr Color kOutgoingEdge = rgb(0x423A6A);
+// Message bubbles use muted surfaces so long conversations remain easy to scan.
+constexpr Color kOutgoing = rgb(0x203A50);
+constexpr Color kIncoming = rgb(0x17212B);
+// Low contrast edges separate bubbles from the chat background.
+constexpr Color kIncomingEdge = rgb(0x263442);
+constexpr Color kOutgoingEdge = rgb(0x31516B);
 
-// Avatar discs, when a chat has no photo. Kept inside the accent's own ramp and
-// the muted neutrals: this palette holds its chroma low outside the accent, so
-// a spread of bright hues would sit outside the design.
-constexpr Color kAvatar[] = {rgb(0x9184D9), rgb(0xA7A1DB), rgb(0x796CBF),
-                             rgb(0x7972A9), rgb(0x8FD1A8), rgb(0xD9C98A),
-                             rgb(0xD98A98)};
+// Muted fallback colours for chats without an avatar photo.
+constexpr Color kAvatar[] = {rgb(0x5D91BB), rgb(0x718BA2), rgb(0x659C96),
+                             rgb(0x9A855F), rgb(0x9B7078), rgb(0x7779A0),
+                             rgb(0x77916F)};
 constexpr std::size_t kAvatarCount = sizeof(kAvatar) / sizeof(kAvatar[0]);
 
 // ── Metrics ──────────────────────────────────────────────────────────────────

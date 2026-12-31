@@ -1,4 +1,4 @@
-// Sporegram — the on-screen composer.
+// Switchgram — the on-screen composer.
 
 #include "composer.hpp"
 

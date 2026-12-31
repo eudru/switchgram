@@ -1,4 +1,4 @@
-// Sporegram — the audio device layer, not yet ported.
+// Switchgram — the audio device layer, not yet ported.
 //
 // Two upstream files talk to hardware that does not exist here: audio_player.cpp
 // drives the 3DS's `ndsp` sound DSP, and voice_recorder.cpp drives its

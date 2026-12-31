@@ -1,4 +1,4 @@
-// Sporegram — video stickers.
+// Switchgram — video stickers.
 
 #include "webm.hpp"
 

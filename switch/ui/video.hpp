@@ -1,4 +1,4 @@
-// Sporegram — video playback.
+// Switchgram — video playback.
 //
 // The clips this client sends and receives are H.264 or VP9 at up to 720p and
 // tens of seconds long. That rules out the approach `webm.cpp` takes for

@@ -1,4 +1,4 @@
-// Sporegram — text entry through the console's own keyboard.
+// Switchgram — text entry through the console's own keyboard.
 //
 // The 3DS client draws its own QWERTY grid because it has to. A Switch has
 // swkbd: a system applet with prediction, every language the console is set up

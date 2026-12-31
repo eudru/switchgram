@@ -111,7 +111,7 @@ constexpr std::int32_t kMaxVoiceDurationSeconds = 600;
 // that a "voice message" cannot be any file on the card the interface chooses
 // to name, and it therefore has to know the platform's own folder.
 #ifdef __SWITCH__
-constexpr const char* kVoiceDraftPrefix = "sdmc:/switch/sporegram/voice/";
+constexpr const char* kVoiceDraftPrefix = "sdmc:/switch/switchgram/voice/";
 #else
 constexpr const char* kVoiceDraftPrefix =
     "sdmc:/3ds/telegram-3ds/voice/";

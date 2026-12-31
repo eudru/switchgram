@@ -1,4 +1,4 @@
-// Sporegram host preview — fictional account, chats and history.
+// Switchgram host preview — fictional account, chats and history.
 //
 // Everything here is invented. Russian and English side by side, because the
 // interface is Russian first and both scripts have to fit the same boxes.

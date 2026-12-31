@@ -1,13 +1,13 @@
 <div align="center">
 
-# Sporegram
+# Switchgram
 
 **Telegram на той Nintendo Switch, которая у вас уже есть.**
 
 Вход по QR-коду, переписка, отправка снимков прямо из альбома консоли, запись
 голосовых, звонки. В портативе и в доке, кнопками и пальцем.
 
-[English](README.md) · [Скачать](../../releases/latest) · [Сборка из исходников](#сборка-из-исходников) · [Лицензия](LICENSE)
+[English](README.md) · [Релизы](../../releases) · [Сборка из исходников](#сборка-из-исходников) · [Лицензия](LICENSE)
 
 ![Платформа](https://img.shields.io/badge/Nintendo_Switch-homebrew-30343c?style=flat-square)
 ![Лицензия](https://img.shields.io/badge/licence-GPL--3.0-30343c?style=flat-square)
@@ -35,24 +35,21 @@
 
 ## Что это
 
-Sporegram — **порт [AAhead](https://github.com/Memetrix/telegram-3ds) на
-Nintendo Switch**. AAhead — клиент Telegram для New Nintendo 3DS, автор
-**Alex Gakh (Memetrix)**.
+Switchgram — отдельный клиент Telegram для Nintendo Switch, созданный как
+форк [Sporegram](https://github.com/fungalspores/sporegram). У него собственные
+имя приложения, `switchgram.nro`, каталог данных, скрипт сборки и интерфейс для
+одного экрана. Это самостоятельное homebrew-приложение.
 
-Всё, что ниже интерфейса, взято оттуда и по существу не менялось: транспорт
-MTProto, прикладной слой, хранилище, звонки и текстовый движок, который делает
-UTF-8, перенос строк и сущности Telegram. Эта часть уже была доказана против
-Telegram на живом железе — только поэтому порт вообще оказался по силам.
+Транспорт MTProto, прикладной слой, хранилище, звонки и текстовый движок взяты
+из Sporegram. Сам Sporegram — порт Nintendo Switch клиента
+[AAhead](https://github.com/Memetrix/telegram-3ds) для New Nintendo 3DS,
+созданного **Alex Gakh (Memetrix)**. В этом проекте сохранены исходная атрибуция
+и лицензия GPL-3.0.
 
-Интерфейс написан заново. Виды AAhead скомпонованы под два экрана 400×240, и
-перекладывать их в один 1280×720 вышло бы дороже, чем написать интерфейс,
-который для него и задуман. Поэтому `switch/` написан с нуля на SDL2 и FreeType,
-а из `source/ui/` не линкуется ни один вид.
-
-Лицензия — **GPL-3.0**, как у апстрима, и весь исходный код здесь.
+Интерфейс Switchgram сделан для экрана Switch на SDL2 и FreeType. Клиент
+использует транспорт и прикладной слой Sporegram без старых видов для 3DS.
 
 ---
-
 ## Что нужно
 
 - Switch с кастомной прошивкой и homebrew-меню (Atmosphère + hbmenu).
@@ -63,22 +60,30 @@ Telegram на живом железе — только поэтому порт �
 
 ---
 
+## Статус
+
+Сборка Switch для devkitPro завершилась успешно, файл `switchgram.nro` создан.
+На физической консоли он пока не запускался, поэтому стабильность и работу
+Telegram-сессии нужно подтвердить короткой проверкой на Switch. Список функций
+ниже описывает возможности, унаследованные от основы Sporegram.
+
+---
 ## Установка
 
-1. Положите `sporegram.nro` в `sdmc:/switch/` на карте.
-2. Создайте `sdmc:/switch/sporegram/api.txt` со своими ключами (следующий
-   раздел). Если запустить без него, Sporegram сам положит туда заготовку,
+1. Положите `switchgram.nro` в `sdmc:/switch/` на карте.
+2. Создайте `sdmc:/switch/switchgram/api.txt` со своими ключами (следующий
+   раздел). Если запустить без него, Switchgram сам положит туда заготовку,
    которую останется заполнить.
 3. Запустите из hbmenu. **Заходите туда, удерживая R на игре**, а не через
    апплет альбома: по этому пути процессу достаётся куда больше памяти, а
-   Sporegram тратит её на видео и анимированные стикеры.
+   Switchgram тратит её на видео и анимированные стикеры.
 4. На телефоне: Telegram → Настройки → Устройства → Подключить устройство — и
    отсканируйте код. Облачный пароль, если включена двухэтапная проверка,
    спросят через клавиатуру консоли.
 
 ## Свой ключ Telegram
 
-Sporegram распространяется **без** ключей Telegram, и это сделано намеренно.
+Switchgram распространяется **без** ключей Telegram, и это сделано намеренно.
 
 `api_id`/`api_hash`, вкомпилированные в двоичный файл, не спрятаны. Хеш лежит
 там обычной строкой из 32 символов, `strings` находит его за один проход, и
@@ -91,7 +96,7 @@ Sporegram распространяется **без** ключей Telegram, и 
 1. Откройте [my.telegram.org](https://my.telegram.org) → **API development
    tools**.
 2. Создайте приложение, название любое.
-3. Впишите два значения в `sdmc:/switch/sporegram/api.txt`:
+3. Впишите два значения в `sdmc:/switch/switchgram/api.txt`:
 
 ```
 api_id=1234567
@@ -99,7 +104,7 @@ api_hash=0123456789abcdef0123456789abcdef
 ```
 
 Порядок строк любой. Пустые строки, комментарии с `#`, пробелы вокруг `=`,
-кавычки и виндовые переводы строк — всё допустимо. Перезапустите Sporegram.
+кавычки и виндовые переводы строк — всё допустимо. Перезапустите Switchgram.
 
 ---
 
@@ -156,7 +161,7 @@ api_hash=0123456789abcdef0123456789abcdef
   ни разу не открывали, можно только через `@имя` или ссылку `t.me` внутри
   сообщения.
 - **Уведомлений нет.** Ничего не приходит в домашнее меню и ничего не приходит,
-  пока приложение закрыто. Есть только звук, пока Sporegram открыт и на экране.
+  пока приложение закрыто. Есть только звук, пока Switchgram открыт и на экране.
 - **Нет веб-превью и мини-приложений.** Прикладной слой их отбрасывает. Ссылка
   показывается QR-кодом, чтобы отсканировать телефоном, — веб-апплет консоли из
   homebrew-приложения не запускается.
@@ -172,14 +177,14 @@ api_hash=0123456789abcdef0123456789abcdef
 - **Тема только тёмная.**
 - Ничто не уходит в сон: закрытая крышка соединение не держит.
 
-Эмуляторы не поддерживаются и никогда не поддерживались — всё это проверялось на
-железе.
+Switchgram пока не запускался на физической консоли. Перечисленные функции
+унаследованы от Sporegram, форку ещё нужна проверка на настоящем Switch.
 
 ---
 
 ## Что лежит на карте
 
-Всё внутри `sdmc:/switch/sporegram/`:
+Всё внутри `sdmc:/switch/switchgram/`:
 
 | Путь | Что это |
 | --- | --- |
@@ -203,59 +208,45 @@ api_hash=0123456789abcdef0123456789abcdef
 
 ## Сборка из исходников
 
-Всё собирается внутри контейнера devkitPro; на хосте нужны только Docker и Git.
+Запустите devkitPro MSYS2 shell с установленными devkitA64, libnx, Ninja и
+Switch portlibs. Команда установит нужные библиотеки и соберёт приложение:
 
 ```sh
-git clone --recurse-submodules <этот репозиторий>
-cd sporegram
-
-docker run --rm -v "$PWD":/project -w /project devkitpro/devkita64 bash -c '
-  dkp-pacman -Sy --noconfirm >/dev/null 2>&1
-  dkp-pacman -S --noconfirm switch-sdl2 switch-freetype switch-harfbuzz \
-      switch-mbedtls switch-libopus switch-opusfile switch-libogg \
-      switch-mpg123 switch-libvorbisidec switch-zlib switch-ffmpeg \
-      switch-pkg-config >/dev/null 2>&1
-  bash /project/scripts/build-sporegram.sh'
+dkp-pacman -S --needed ninja switch-sdl2 switch-freetype switch-harfbuzz \
+  switch-mbedtls switch-libopus switch-opusfile switch-libogg \
+  switch-mpg123 switch-libvorbisidec switch-zlib switch-ffmpeg \
+  switch-pkg-config
+bash scripts/build-switchgram.sh
 ```
 
-Результат — `sporegram.nro` в корне проекта. Сборка печатает
-`credentials: runtime (sdmc:/switch/sporegram/api.txt)` — это обычная сборка,
-пригодная к публикации, и ключей в ней нет.
+Сборка создаст `switchgram.nro` в корне репозитория. Ключи Telegram читаются
+при запуске из `sdmc:/switch/switchgram/api.txt`; в опубликованных сборках нет
+общего API hash.
 
-Личную сборку можно собрать с вкомпилированными ключами, чтобы не создавать
-`api.txt` на каждой консоли. Включается это отдельно и намеренно неудобно:
+Для личной сборки ключи можно явно включить в бинарный файл:
 
 ```sh
 export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
-SPOREGRAM_BAKE_CREDENTIALS=1 bash scripts/build-sporegram.sh
+SWITCHGRAM_BAKE_CREDENTIALS=1 bash scripts/build-switchgram.sh
 ```
 
-Такая сборка печатает `credentials: BAKED IN — this binary must not be published`
-и не шутит.
-
-Хостовые тесты — протокол, хранилище, текст:
-
-```sh
-bash scripts/test-host.sh
-```
+Не публикуйте бинарный файл со встроенными ключами.
 
 ---
-
 ## Лицензия и благодарности
 
-Sporegram распространяется под **GPL-3.0**, см. [LICENSE](LICENSE).
+Switchgram распространяется под **GPL-3.0**, см. [LICENSE](LICENSE).
 
-Это порт **[AAhead](https://github.com/Memetrix/telegram-3ds)** за авторством
-**Alex Gakh (Memetrix)**, GPL-3.0, и без него ничего бы не было. Собственный
-readme апстрима сохранён в [docs/AAHEAD-README.md](docs/AAHEAD-README.md), его
-благодарности — в [docs/CREDITS.md](docs/CREDITS.md).
+Switchgram — отдельный форк [Sporegram](https://github.com/fungalspores/sporegram)
+под лицензией GPL-3.0. Сам Sporegram — порт Nintendo Switch проекта
+[AAhead](https://github.com/Memetrix/telegram-3ds), созданного **Alex Gakh
+(Memetrix)**. Исходный README и благодарности сохранены в
+[docs/AAHEAD-README.md](docs/AAHEAD-README.md) и [docs/CREDITS.md](docs/CREDITS.md).
 
-Что изменил порт: интерфейс написан заново целиком (`switch/`), конвейер медиа
-переехал на SDL2, FreeType и ffmpeg, запись и воспроизведение звука написаны под
-`audin`/`audout` самой консоли, а прикладной слой расширен там, где Switch этого
-потребовал — отправка из альбома, папки чатов, расшифровка голосовых, удаление
-чатов и сообщений, ключи в рантайме.
-
+Этот форк получил собственные название приложения, NRO, каталог данных на SD-карте
+и скрипт сборки, а также обновлённый интерфейс для одного экрана. Транспорт
+MTProto, прикладной слой, хранилище, звонки и функции работы с медиа основаны
+на Sporegram.
 Сторонние компоненты сохраняют свои условия, тексты лежат в
 [`licenses/`](licenses/). Два из них просят упоминания прямо:
 
@@ -264,26 +255,13 @@ readme апстрима сохранён в [docs/AAHEAD-README.md](docs/AAHEAD-
 - **mpg123** — LGPL-2.1, слинкована статически; её уведомление едет с каждым
   распространением.
 
-Цветной графики эмодзи, которую апстрим кладёт для 3DS, здесь **нет**: Sporegram
+Цветной графики эмодзи, которую апстрим кладёт для 3DS, здесь **нет**: Switchgram
 её не использует, и распространять её не наше право.
 
 Шрифты — Noto Sans (OFL-1.1) и собственные начертания Telegram.
 
 ---
 
-## Поддержать
-
-Sporegram бесплатный и таким останется. Если пригодился:
-
-- **Boosty** — <https://boosty.to/fspores>
-- **USDT (только TRC-20)** — `TZ5kQSx4HSe8GWr9SfVunYJDofcGLtPWZ7`
-- **Канал** — <https://t.me/fspores>
-
-Те же три адреса есть в приложении: Настройки → О программе, кодами, которые
-можно отсканировать.
-
----
-
-<sub>Sporegram — независимый неофициальный клиент Telegram. Он не связан с
+<sub>Switchgram — независимый неофициальный клиент Telegram. Он не связан с
 Telegram и Nintendo, ими не одобрен и к ним не относится. Названия и знаки
 Telegram и Nintendo принадлежат их владельцам.</sub>

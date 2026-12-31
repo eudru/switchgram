@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Sporegram: our own Switch interface on AAhead's transport and app layer.
+# Build Switchgram: a standalone Switch client based on Switchgram's transport.
 #
 # What is linked and what is not is the whole point of this script:
 #
@@ -20,7 +20,7 @@
 #   dkp-pacman -S --noconfirm switch-sdl2 switch-freetype switch-harfbuzz \
 #       switch-mbedtls switch-libopus switch-opusfile switch-libogg \
 #       switch-mpg123 switch-libvorbisidec switch-zlib switch-pkg-config
-# Run inside devkitpro/devkita64 with the project mounted at /project.
+# Run inside devkitpro/devkita64 with the repository available at any path.
 
 set -e
 
@@ -31,11 +31,11 @@ export PORTLIBS=$DEVKITPRO/portlibs/switch
 export PATH=$DEVKITA64/bin:$PORTLIBS/bin:$DEVKITPRO/tools/bin:$PATH
 export PKG_CONFIG_LIBDIR=$PORTLIBS/lib/pkgconfig
 
-# The repository root, mounted at /project. In the working tree this port grew
+# Resolve the repository root from this script. In the working tree this port grew
 # in, the sources sat one level down in `upstream-aahead/` beside the script;
-# in the published repository they are the repository.
-ROOT=/project
-OUT=/project/build-sporegram
+# in the standalone Switchgram repository they are the repository.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/build-switchgram"
 TOOLCHAIN=$DEVKITPRO/cmake/Switch.cmake
 mkdir -p "$OUT/obj"
 
@@ -84,7 +84,7 @@ $SDL_CFLAGS
 # A compiled-in api_hash is a plain 32-character string in the NRO: `strings`
 # finds it in one pass, and then the key belongs to whoever downloaded the file
 # while the account it is registered to is still ours. A released build reads
-# them at run time from sdmc:/switch/sporegram/api.txt instead, so each user
+# them at run time from sdmc:/switch/switchgram/api.txt instead, so each user
 # brings their own.
 #
 # Baking them in is opt-in and deliberately awkward, because the documented
@@ -92,15 +92,15 @@ $SDL_CFLAGS
 # off their presence alone, as this did, meant every build baked them in and a
 # release would have leaked the key by simply following the instructions.
 DEFINES="-DTG3DS_CRYPTO_MBEDTLS -DTVG_STATIC"
-if [ "${SPOREGRAM_BAKE_CREDENTIALS:-0}" = "1" ]; then
+if [ "${SWITCHGRAM_BAKE_CREDENTIALS:-0}" = "1" ]; then
     if [ -z "${TELEGRAM_API_ID:-}" ] || [ -z "${TELEGRAM_API_HASH:-}" ]; then
-        echo "SPOREGRAM_BAKE_CREDENTIALS=1 but TELEGRAM_API_ID/HASH are unset" >&2
+        echo "SWITCHGRAM_BAKE_CREDENTIALS=1 but TELEGRAM_API_ID/HASH are unset" >&2
         exit 1
     fi
     DEFINES="$DEFINES -DTG3DS_API_ID=$TELEGRAM_API_ID -DTG3DS_API_HASH=\"$TELEGRAM_API_HASH\""
     echo "credentials: BAKED IN — this binary must not be published"
 else
-    echo "credentials: runtime (sdmc:/switch/sporegram/api.txt)"
+    echo "credentials: runtime (sdmc:/switch/switchgram/api.txt)"
 fi
 
 # `needs_rebuild` compares timestamps, not compiler flags. Left alone, a release
@@ -168,7 +168,7 @@ collect_sources() {
     echo "$ROOT/switch/ui/video.cpp"
     echo "$ROOT/switch/ui/voice_recorder.cpp"
     echo "$ROOT/switch/ui/webm.cpp"
-    echo "$ROOT/switch/main_sporegram.cpp"
+    echo "$ROOT/switch/main_switchgram.cpp"
 }
 
 needs_rebuild() {
@@ -252,8 +252,8 @@ build() {
         $FFMPEG_LIBS \
         -lopusfile -lopus -lmpg123 -lvorbisidec -logg \
         -lmbedtls -lmbedx509 -lmbedcrypto -lz -lnx \
-        -o "$OUT/sporegram.elf"
-    echo "  $(ls -la "$OUT/sporegram.elf" | awk '{print $5}') bytes"
+        -o "$OUT/switchgram.elf"
+    echo "  $(ls -la "$OUT/switchgram.elf" | awk '{print $5}') bytes"
 }
 
 # Fonts plus the emoji pack. The pack (format TG3EMJ1) is a 188 KB index over
@@ -284,19 +284,19 @@ package() {
         "$ROOT/include/tg3ds/app_identity.hpp")
     [ -n "$version" ] || { echo "kVersionNumber not found" >&2; exit 1; }
     echo "  version $version"
-    nacptool --create "Sporegram" "fungalsores" "$version" "$OUT/sporegram.nacp"
-    elf2nro "$OUT/sporegram.elf" "$OUT/sporegram.nro" \
+    nacptool --create "Switchgram" "eudru" "$version" "$OUT/switchgram.nacp"
+    elf2nro "$OUT/switchgram.elf" "$OUT/switchgram.nro" \
             --icon=$ROOT/assets/icon.jpg \
-            --nacp="$OUT/sporegram.nacp" \
+            --nacp="$OUT/switchgram.nacp" \
             --romfsdir="$OUT/romfs"
     # Also at the project root, which is where the NRO gets picked up from to
     # go on the card. It used to be copied there by hand, and the moment that
     # stopped the root file went stale while every build log kept pointing at
-    # the one in build-sporegram — so the console was running a different
+    # the one in build-switchgram — so the console was running a different
     # binary than the one just built. One copy, done by the build, cannot
     # drift.
-    cp "$OUT/sporegram.nro" /project/sporegram.nro
-    ls -la "$OUT/sporegram.nro" /project/sporegram.nro
+    cp "$OUT/switchgram.nro" "$ROOT/switchgram.nro"
+    ls -la "$OUT/switchgram.nro" "$ROOT/switchgram.nro"
 }
 
 case "${1:-all}" in

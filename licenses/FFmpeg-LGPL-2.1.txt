@@ -3,10 +3,10 @@ Copyright (c) 2000-2024 the FFmpeg developers
 
 FFmpeg is licensed under the GNU Lesser General Public License version 2.1 or
 later in its default configuration, which is how devkitPro's `switch-ffmpeg`
-package is built and how Sporegram links it (libavformat, libavcodec, libavutil,
+package is built and how Switchgram links it (libavformat, libavcodec, libavutil,
 libswscale, libswresample, statically). A build that enables FFmpeg's optional
 GPL components is GPL-2.0-or-later instead; either way it is compatible here,
-because the whole of Sporegram is offered under GPL-3.0 with its complete
+because the whole of Switchgram is offered under GPL-3.0 with its complete
 corresponding source.
 
 The full text of the GNU Lesser General Public License, version 2.1, follows.

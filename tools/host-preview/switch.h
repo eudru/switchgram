@@ -1,8 +1,8 @@
-// Sporegram host preview — a stand-in for libnx's <switch.h>.
+// Switchgram host preview — a stand-in for libnx's <switch.h>.
 //
 // Only what switch/ui/*.cpp actually touches. Put this directory first on the
 // include path and every `#include <switch.h>` in the interface resolves here,
-// so the real sources compile unmodified on a Linux host. Button bits are the
+// so the real sources compile unmodified on a desktop host. Button bits are the
 // real libnx values (services/hid.h): the shell's input code is exercised with
 // exactly the masks the console produces.
 //
@@ -29,12 +29,12 @@ typedef u32 Result;
 #define BIT(n) (1U << (n))
 #endif
 #ifndef BITL
-#define BITL(n) (1UL << (n))
+#define BITL(n) (1ULL << (n))
 #endif
 
 #define R_SUCCEEDED(res) ((res) == 0)
 #define R_FAILED(res) ((res) != 0)
-#define SPOREGRAM_HOST_UNAVAILABLE 0xFFFFu
+#define SWITCHGRAM_HOST_UNAVAILABLE 0xFFFFu
 
 // ── hid ─────────────────────────────────────────────────────────────────────
 typedef enum : u64 {

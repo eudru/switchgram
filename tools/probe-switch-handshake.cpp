@@ -1,4 +1,4 @@
-// Sporegram — first end-to-end proof on Horizon.
+// Switchgram — first end-to-end proof on Horizon.
 //
 // Performs the unencrypted MTProto authorization-key exchange against a
 // Telegram data centre and prints the outcome to the console. That single
@@ -49,7 +49,7 @@ int main(int, char**) {
     // font, so a UTF-8 em dash arrives as three separate garbage glyphs — as
     // it did on the first hardware run. This constraint is the console's
     // alone; the real UI renders through freetype and has no such limit.
-    std::printf("\x1b[35mSporegram\x1b[0m - MTProto handshake probe\n");
+    std::printf("\x1b[35mSwitchgram\x1b[0m - MTProto handshake probe\n");
     std::printf("\x1b[90m%s environment, DC%d\x1b[0m\n\n",
                 tg3ds::client_config::kUseTestEnvironment ? "test" : "production",
                 static_cast<int>(tg3ds::client_config::kDefaultDcId));

@@ -1,4 +1,4 @@
-// Sporegram — the drawing layer, on SDL2 and freetype.
+// Switchgram — the drawing layer, on SDL2 and freetype.
 
 #include "draw.hpp"
 
@@ -15,6 +15,9 @@
 #include "tg3ds/ui/emoji_pack.hpp"
 #include "tg3ds/ui/image_decode.hpp"
 #include "tg3ds/ui/unicode.hpp"
+#if defined(SWITCHGRAM_HOST_PREVIEW)
+#include "filesystem_compat.hpp"
+#endif
 
 namespace sporegram::draw {
 namespace {
@@ -127,6 +130,10 @@ void load_fallback_faces() {
 }
 
 bool load_face(FontFace& slot, const char* path) {
+#if defined(SWITCHGRAM_HOST_PREVIEW)
+    const std::string resolved_path = sporegram::host_preview::resolve_path(path);
+    path = resolved_path.c_str();
+#endif
     SDL_RWops* stream = SDL_RWFromFile(path, "rb");
     if (stream == nullptr) return false;
     const Sint64 size = SDL_RWsize(stream);

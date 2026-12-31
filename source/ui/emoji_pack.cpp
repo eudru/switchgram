@@ -1,6 +1,9 @@
 #include "tg3ds/ui/emoji_pack.hpp"
 
 #include "tg3ds/ui/unicode.hpp"
+#if defined(SWITCHGRAM_HOST_PREVIEW)
+#include "filesystem_compat.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -46,7 +49,12 @@ bool EmojiPack::load(const std::string& path, std::string* error) {
         return false;
     }
 
+#if defined(SWITCHGRAM_HOST_PREVIEW)
+    const std::string resolved_path = sporegram::host_preview::resolve_path(path);
+    std::ifstream input(resolved_path, std::ios::binary | std::ios::ate);
+#else
     std::ifstream input(path, std::ios::binary | std::ios::ate);
+#endif
     if (!input) {
         fail(error, "could not open emoji pack");
         return false;

@@ -1,13 +1,13 @@
 <div align="center">
 
-# Sporegram
+# Switchgram
 
 **Telegram on a Nintendo Switch you already own.**
 
 Sign in with a QR code, read and write, send photos from the console album,
 record voice messages, take calls. Handheld and docked, buttons and touch.
 
-[Русский](README.ru.md) · [Download](../../releases/latest) · [Build from source](#building-from-source) · [Licence](LICENSE)
+[Русский](README.ru.md) · [Releases](../../releases) · [Build from source](#building-from-source) · [Licence](LICENSE)
 
 ![Platform](https://img.shields.io/badge/Nintendo_Switch-homebrew-30343c?style=flat-square)
 ![Licence](https://img.shields.io/badge/licence-GPL--3.0-30343c?style=flat-square)
@@ -35,25 +35,22 @@ record voice messages, take calls. Handheld and docked, buttons and touch.
 
 ## What this is
 
-Sporegram is a **Nintendo Switch port of [AAhead](https://github.com/Memetrix/telegram-3ds)**,
-the Telegram client for the New Nintendo 3DS by **Alex Gakh (Memetrix)**.
+Switchgram is a standalone Nintendo Switch Telegram client forked from
+[Sporegram](https://github.com/fungalspores/sporegram). It has its own app
+identity, `switchgram.nro`, data directory, build script and single-screen
+interface; it runs as a separate homebrew app.
 
-Everything below the interface comes from there and is unchanged in substance:
-the MTProto transport, the application layer, storage, calls, and the text
-engine that does UTF-8, wrapping and Telegram's entities. That part was already
-proven against Telegram on real hardware, which is the only reason a port was
-affordable at all.
+The MTProto transport, application layer, storage, calls and text engine come
+from Sporegram. Sporegram is itself a Nintendo Switch port of
+[AAhead](https://github.com/Memetrix/telegram-3ds), the New Nintendo 3DS client
+by **Alex Gakh (Memetrix)**. This repository retains that attribution and the
+upstream GPL-3.0 license.
 
-The interface is new. AAhead's views are composed for two stacked 400×240
-panels; reshaping them into one 1280×720 screen turned out to cost more than
-writing an interface meant for it. So `switch/` is written from scratch on SDL2
-and FreeType, and none of `source/ui/`'s views are linked.
-
-Sporegram is licensed **GPL-3.0**, like its upstream, and the whole source is
-here.
+Switchgram's interface is built for the Switch display using SDL2 and FreeType.
+It uses the transport and application stack from Sporegram without linking the
+old 3DS views.
 
 ---
-
 ## Before you start
 
 - A Switch running custom firmware with a homebrew menu (Atmosphère + hbmenu).
@@ -64,22 +61,30 @@ here.
 
 ---
 
+## Status
+
+The Switch build completed with devkitPro and produced `switchgram.nro`. It has
+not been run on a physical console yet, so hardware stability and Telegram
+session behavior still need a real Switch smoke test. The feature list below
+describes capabilities inherited from the Sporegram base.
+
+---
 ## Install
 
-1. Copy `sporegram.nro` to `sdmc:/switch/` on your SD card.
-2. Create `sdmc:/switch/sporegram/api.txt` with your own credentials (next
-   section). If you launch without it, Sporegram writes a template there for you
+1. Copy `switchgram.nro` to `sdmc:/switch/` on your SD card.
+2. Create `sdmc:/switch/switchgram/api.txt` with your own credentials (next
+   section). If you launch without it, Switchgram writes a template there for you
    to fill in.
 3. Launch it from hbmenu. **Hold R while opening a game** rather than entering
    hbmenu through the album applet — that route gives the process far more heap,
-   and Sporegram uses it for video and animated stickers.
+   and Switchgram uses it for video and animated stickers.
 4. On your phone: Telegram → Settings → Devices → Link Desktop Device, and scan
    the code. A cloud password is asked for through the console keyboard if you
    have two-step verification on.
 
 ## Your own Telegram key
 
-Sporegram ships **without** Telegram application credentials, and this is
+Switchgram ships **without** Telegram application credentials, and this is
 deliberate.
 
 An `api_id`/`api_hash` compiled into a binary is not hidden. The hash is a plain
@@ -91,7 +96,7 @@ no key in this download; you bring your own, and it stays yours.
 
 1. Open [my.telegram.org](https://my.telegram.org) → **API development tools**.
 2. Create an application. Any name will do.
-3. Write the two values into `sdmc:/switch/sporegram/api.txt`:
+3. Write the two values into `sdmc:/switch/switchgram/api.txt`:
 
 ```
 api_id=1234567
@@ -99,7 +104,7 @@ api_hash=0123456789abcdef0123456789abcdef
 ```
 
 Order does not matter. Blank lines, `#` comments, spaces around `=`, quotes and
-Windows line endings are all fine. Restart Sporegram.
+Windows line endings are all fine. Restart Switchgram.
 
 ---
 
@@ -156,7 +161,7 @@ setting.
   you have never opened only through an `@username` or a `t.me` link inside a
   message.
 - **No notifications.** Nothing reaches the home menu or arrives while the app
-  is closed. There is only a sound while Sporegram is open and in front.
+  is closed. There is only a sound while Switchgram is open and in front.
 - **No web page previews and no mini-apps.** The application layer discards
   them. A link is shown as a QR code to scan with a phone instead, because the
   console's web applet cannot be launched from a homebrew NRO.
@@ -178,7 +183,7 @@ hardware.
 
 ## On the SD card
 
-Everything lives under `sdmc:/switch/sporegram/`:
+Everything lives under `sdmc:/switch/switchgram/`:
 
 | Path | What |
 | --- | --- |
@@ -202,60 +207,44 @@ The console album at `sdmc:/Nintendo/Album` is read and never written.
 
 ## Building from source
 
-Everything cross-compiles inside devkitPro's container; nothing needs to be
-installed on the host but Docker and Git.
+Use a devkitPro MSYS2 shell with devkitA64, libnx, Ninja and the Switch portlibs
+installed. The following installs the libraries used by the build:
 
 ```sh
-git clone --recurse-submodules <this repository>
-cd sporegram
-
-docker run --rm -v "$PWD":/project -w /project devkitpro/devkita64 bash -c '
-  dkp-pacman -Sy --noconfirm >/dev/null 2>&1
-  dkp-pacman -S --noconfirm switch-sdl2 switch-freetype switch-harfbuzz \
-      switch-mbedtls switch-libopus switch-opusfile switch-libogg \
-      switch-mpg123 switch-libvorbisidec switch-zlib switch-ffmpeg \
-      switch-pkg-config >/dev/null 2>&1
-  bash /project/scripts/build-sporegram.sh'
+dkp-pacman -S --needed ninja switch-sdl2 switch-freetype switch-harfbuzz \
+  switch-mbedtls switch-libopus switch-opusfile switch-libogg \
+  switch-mpg123 switch-libvorbisidec switch-zlib switch-ffmpeg \
+  switch-pkg-config
+bash scripts/build-switchgram.sh
 ```
 
-The result is `sporegram.nro` in the project root. The build prints
-`credentials: runtime (sdmc:/switch/sporegram/api.txt)` — that is the normal,
-publishable build, and it contains no keys.
+The build writes `switchgram.nro` in the repository root. It reads Telegram API
+credentials at runtime from `sdmc:/switch/switchgram/api.txt`; published builds
+do not contain a shared API hash.
 
-A personal build can compile credentials in instead, which saves creating
-`api.txt` on every console you use. It is opt-in on purpose:
+For a private build only, credentials can be compiled in explicitly:
 
 ```sh
 export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
-SPOREGRAM_BAKE_CREDENTIALS=1 bash scripts/build-sporegram.sh
+SWITCHGRAM_BAKE_CREDENTIALS=1 bash scripts/build-switchgram.sh
 ```
 
-That build prints `credentials: BAKED IN — this binary must not be published`,
-and it means it.
-
-Host-side tests, which cover the protocol, storage and text layers:
-
-```sh
-bash scripts/test-host.sh
-```
+Do not publish a binary built with credentials compiled in.
 
 ---
-
 ## Licence and credits
 
-Sporegram is **GPL-3.0**. See [LICENSE](LICENSE).
+Switchgram is **GPL-3.0**. See [LICENSE](LICENSE).
 
-It is a port of **[AAhead](https://github.com/Memetrix/telegram-3ds)** by
-**Alex Gakh (Memetrix)**, GPL-3.0, and would not exist without it. Upstream's own
-readme is kept at [docs/AAHEAD-README.md](docs/AAHEAD-README.md) and its credits
-at [docs/CREDITS.md](docs/CREDITS.md).
+Switchgram is a standalone fork of [Sporegram](https://github.com/fungalspores/sporegram),
+licensed under GPL-3.0. Sporegram is a Nintendo Switch port of
+[AAhead](https://github.com/Memetrix/telegram-3ds) by **Alex Gakh (Memetrix)**.
+Its original README and credits are preserved in [docs/AAHEAD-README.md](docs/AAHEAD-README.md)
+and [docs/CREDITS.md](docs/CREDITS.md).
 
-What this port changed: the whole interface is new (`switch/`), the media
-pipeline moved to SDL2, FreeType and ffmpeg, audio capture and playback are
-written against the Switch's own `audin`/`audout`, and the application layer was
-extended where the Switch needed it — album sending, chat folders, message
-transcription, chat and message deletion, and runtime credentials.
-
+This fork gives the app its own name, NRO, SD-card data directory and build
+script, and updates the single-screen interface. The MTProto transport,
+application layer, storage, calls and media features remain based on Sporegram.
 Bundled third-party components keep their own terms; the texts are in
 [`licenses/`](licenses/). Two that ask for it by name:
 
@@ -265,24 +254,12 @@ Bundled third-party components keep their own terms; the texts are in
   redistribution.
 
 The 3DS-only colour emoji artwork that upstream ships is **not** included here:
-Sporegram does not use it and it is not ours to redistribute.
+Switchgram does not use it and it is not ours to redistribute.
 
 Fonts are Noto Sans (OFL-1.1) and Telegram's own faces.
 
 ---
 
-## Support the work
-
-Sporegram is free and always will be. If it earned it:
-
-- **Boosty** — <https://boosty.to/fspores>
-- **USDT (TRC-20 only)** — `TZ5kQSx4HSe8GWr9SfVunYJDofcGLtPWZ7`
-- **Channel** — <https://t.me/fspores>
-
-The same three are in the app under Settings → About, as codes you can scan.
-
----
-
-<sub>Sporegram is an independent, unofficial Telegram client. It is not
+<sub>Switchgram is an independent, unofficial Telegram client. It is not
 affiliated with, endorsed by, or connected to Telegram or Nintendo. Telegram and
 Nintendo names and marks belong to their respective owners.</sub>

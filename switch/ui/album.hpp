@@ -1,4 +1,4 @@
-// Sporegram — the console's own album, as a source of things to send.
+// Switchgram — the console's own album, as a source of things to send.
 //
 // Frame 03c of the mockups: screenshots and clips, filtered by game, with the
 // game's real name at the head of each group. Three facts make this its own
