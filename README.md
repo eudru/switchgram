@@ -196,10 +196,11 @@ Everything lives under `sdmc:/switch/switchgram/`:
 | `muted.bin` | per-chat mute, local to this console |
 | `account.txt`, `active-account` | which account is in this slot, and which slot is current |
 | `cache/` | avatars, downloads, the dialog backup, the outbox |
+| `album-cache/` | temporary copies of system-album screenshots, removed after outbox staging |
 | `voice/` | voice messages you recorded |
 | `account2/`, `account3/`, `account4/` | the other slots, each with its own `cache/` |
 
-The console album at `sdmc:/Nintendo/Album` is read and never written.
+Album screenshots are read through `caps:a` and the mounted album folders. The original console album is never changed; internal screenshots are copied to `album-cache/` only until the outbox has staged them.
 
 **Keep your SD card private.** A session is an account.
 

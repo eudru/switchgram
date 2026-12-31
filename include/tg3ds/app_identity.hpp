@@ -21,8 +21,8 @@ inline constexpr const char* kVendor = "Switchgram";
 // The one place the version lives. scripts/build-switchgram.sh reads
 // kVersionNumber for the NRO's own metadata, so hbmenu, Telegram's device list
 // and the About page always agree.
-inline constexpr const char* kVersionNumber = "0.1.1";
-inline constexpr const char* kAppVersion = "Switchgram Unofficial Telegram 0.1.1";
+inline constexpr const char* kVersionNumber = "0.1.2";
+inline constexpr const char* kAppVersion = "Switchgram Unofficial Telegram 0.1.2";
 inline constexpr const char* kUnofficialNotice =
     "Not made by Telegram. Uses the Telegram API.";
 

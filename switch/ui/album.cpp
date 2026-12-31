@@ -1,6 +1,7 @@
 #include "album.hpp"
 
 #include "strings.hpp"
+#include "tg3ds/app/upload.hpp"
 
 #include <switch.h>
 
@@ -8,9 +9,12 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 #include <SDL2/SDL.h>
 
@@ -41,7 +45,9 @@ constexpr const char* kRoots[] = {
 // dozen at a time and the uploader will never be asked for more than a handful,
 // so a ceiling costs nothing and keeps the walk to well under a second.
 constexpr std::size_t kMaxShots = 1024;
+constexpr std::size_t kMaxCollectedShots = kMaxShots * 3;
 constexpr std::size_t kMaxGames = 64;
+constexpr std::size_t kThumbnailBufferSize = 256U * 1024U;
 
 // The thumbnail cache. A cell is about 300 design units wide, so 256 is the right decode, and the
 // grid shows four columns of four rows — sixteen cells plus a little slack.
@@ -56,6 +62,8 @@ std::vector<Shot> g_shots;
 std::vector<Game> g_games;
 std::string g_note;
 bool g_scanned = false;
+bool g_capsa_answered = false;
+std::size_t g_capsa_count = 0;
 
 struct Slot {
     std::string path;
@@ -138,12 +146,12 @@ bool ends_with_ci(const std::string& value, const char* suffix) {
 }
 
 void walk(const std::string& directory, int depth) {
-    if (depth > 4 || g_shots.size() >= kMaxShots) return;
+    if (depth > 4 || g_shots.size() >= kMaxCollectedShots) return;
     DIR* handle = opendir(directory.c_str());
     if (handle == nullptr) return;
 
     while (struct dirent* entry = readdir(handle)) {
-        if (g_shots.size() >= kMaxShots) break;
+        if (g_shots.size() >= kMaxCollectedShots) break;
         if (entry->d_name[0] == '.') continue;
         const std::string name = entry->d_name;
         const std::string full = directory + "/" + name;
@@ -173,6 +181,129 @@ void walk(const std::string& directory, int depth) {
         }
     }
     closedir(handle);
+}
+
+std::uint64_t time_key(const CapsAlbumFileDateTime& when) {
+    return (static_cast<std::uint64_t>(when.year) << 40) |
+           (static_cast<std::uint64_t>(when.month) << 32) |
+           (static_cast<std::uint64_t>(when.day) << 24) |
+           (static_cast<std::uint64_t>(when.hour) << 16) |
+           (static_cast<std::uint64_t>(when.minute) << 8) |
+           static_cast<std::uint64_t>(when.second);
+}
+
+CapsAlbumFileId caps_file_id(const Shot& shot) {
+    CapsAlbumFileId id{};
+    id.application_id = shot.application_id;
+    id.datetime.year = shot.year;
+    id.datetime.month = shot.month;
+    id.datetime.day = shot.day;
+    id.datetime.hour = shot.hour;
+    id.datetime.minute = shot.minute;
+    id.datetime.second = shot.second;
+    id.datetime.id = shot.date_id;
+    id.storage = shot.storage;
+    id.content = shot.content;
+    return id;
+}
+
+std::string caps_game_key(std::uint64_t application_id) {
+    char key[24]{};
+    std::snprintf(key, sizeof(key), "capsa-%016llx",
+                  static_cast<unsigned long long>(application_id));
+    return key;
+}
+
+std::string caps_shot_path(const CapsAlbumFileId& id) {
+    char key[96]{};
+    std::snprintf(key, sizeof(key), "capsa://%u/%016llx/%04u%02u%02u%02u%02u%02u%02u",
+                  static_cast<unsigned>(id.storage),
+                  static_cast<unsigned long long>(id.application_id),
+                  static_cast<unsigned>(id.datetime.year),
+                  static_cast<unsigned>(id.datetime.month),
+                  static_cast<unsigned>(id.datetime.day),
+                  static_cast<unsigned>(id.datetime.hour),
+                  static_cast<unsigned>(id.datetime.minute),
+                  static_cast<unsigned>(id.datetime.second),
+                  static_cast<unsigned>(id.datetime.id));
+    return key;
+}
+
+// The system album can live on NAND, or on an SD layout this process cannot
+// walk directly. Import screenshot records from caps:a; keep videos on the
+// existing filesystem path until they are supported by the file loader.
+void scan_capsa_storage(CapsAlbumStorage storage) {
+    if (R_FAILED(capsaInitialize())) return;
+    std::uint64_t total = 0;
+    if (R_FAILED(capsaGetAlbumFileCount(storage, &total)) ||
+        total == 0) {
+        capsaExit();
+        return;
+    }
+    constexpr std::uint64_t kMaxCapsEntries = 8192;
+    if (total > kMaxCapsEntries) total = kMaxCapsEntries;
+    std::vector<CapsAlbumEntry> entries(static_cast<std::size_t>(total));
+    std::uint64_t got = 0;
+    const Result list_result = capsaGetAlbumFileList(
+        storage, &got, entries.data(), total);
+    capsaExit();
+    if (R_FAILED(list_result)) return;
+    if (got > total) got = total;
+    g_capsa_answered = true;
+
+    std::vector<const CapsAlbumEntry*> newest;
+    newest.reserve(static_cast<std::size_t>(got));
+    for (std::uint64_t i = 0; i < got; ++i) {
+        const CapsAlbumEntry& entry = entries[static_cast<std::size_t>(i)];
+        if (entry.file_id.content != CapsAlbumFileContents_ScreenShot &&
+            entry.file_id.content != CapsAlbumFileContents_ExtraScreenShot) {
+            continue;
+        }
+        if (entry.size == 0 ||
+            entry.size > static_cast<std::uint64_t>(
+                             std::numeric_limits<std::int64_t>::max())) {
+            continue;
+        }
+        newest.push_back(&entry);
+    }
+    std::sort(newest.begin(), newest.end(), [](const CapsAlbumEntry* a,
+                                               const CapsAlbumEntry* b) {
+        return time_key(a->file_id.datetime) > time_key(b->file_id.datetime);
+    });
+    std::size_t added = 0;
+    for (const CapsAlbumEntry* entry : newest) {
+        if (g_shots.size() >= kMaxCollectedShots || added >= kMaxShots) break;
+        const CapsAlbumFileId& id = entry->file_id;
+        const std::uint64_t stamp = time_key(id.datetime);
+        // The filesystem walk already found this SD screenshot. Its timestamp
+        // is the stable part shared by Nintendo's filename and caps:a record.
+        if (storage == CapsAlbumStorage_Sd &&
+            std::any_of(g_shots.begin(), g_shots.end(),
+                        [stamp](const Shot& found) {
+                            return !found.from_capsa && found.stamp == stamp;
+                        })) {
+            continue;
+        }
+        Shot shot;
+        shot.path = caps_shot_path(id);
+        shot.name = shot.path;
+        shot.size = static_cast<std::int64_t>(entry->size);
+        shot.stamp = stamp;
+        shot.from_capsa = true;
+        shot.application_id = id.application_id;
+        shot.year = id.datetime.year;
+        shot.month = id.datetime.month;
+        shot.day = id.datetime.day;
+        shot.hour = id.datetime.hour;
+        shot.minute = id.datetime.minute;
+        shot.second = id.datetime.second;
+        shot.date_id = id.datetime.id;
+        shot.storage = id.storage;
+        shot.content = id.content;
+        g_shots.push_back(std::move(shot));
+        ++g_capsa_count;
+        ++added;
+    }
 }
 
 // capsa maps an album entry's timestamp to the application that made it; ns
@@ -274,6 +405,8 @@ void forget() {
     g_games.clear();
     g_note.clear();
     g_scanned = false;
+    g_capsa_answered = false;
+    g_capsa_count = 0;
 }
 
 bool scan() {
@@ -281,6 +414,7 @@ bool scan() {
     g_scanned = true;
 
     g_games.push_back({"", "Все игры", 0, 0});
+    scan_capsa_storage(CapsAlbumStorage_Nand);
     std::string walked;
     for (const char* root : kRoots) {
         const std::size_t before = g_shots.size();
@@ -290,6 +424,7 @@ bool scan() {
             walked += root;
         }
     }
+    scan_capsa_storage(CapsAlbumStorage_Sd);
 
     if (g_shots.empty()) {
         // Naming every place that was looked in: an empty album and an album
@@ -299,15 +434,20 @@ bool scan() {
             if (i != 0) g_note += ", ";
             g_note += kRoots[i];
         }
+        g_note += g_capsa_answered ? "; caps:a: screenshots not listed"
+                                   : "; caps:a unavailable";
         return false;
     }
 
     // Newest first, which is the order the system album uses.
     std::sort(g_shots.begin(), g_shots.end(),
               [](const Shot& a, const Shot& b) { return a.stamp > b.stamp; });
+    if (g_shots.size() > kMaxShots) g_shots.resize(kMaxShots);
 
     for (Shot& shot : g_shots) {
-        const std::string key = game_key(shot.name);
+        const std::string key = shot.from_capsa
+                                    ? caps_game_key(shot.application_id)
+                                    : game_key(shot.name);
         if (key.empty()) continue;
         std::size_t found = 0;
         for (std::size_t i = 1; i < g_games.size(); ++i) {
@@ -323,6 +463,7 @@ bool scan() {
             // Until capsa and ns answer, the digest's first characters are all
             // there is to tell two games apart by.
             game.name = std::string{tr("Игра ", "Game ")} + key.substr(0, 4);
+            if (shot.from_capsa) game.title_id = shot.application_id;
             g_games.push_back(std::move(game));
             found = g_games.size() - 1;
         }
@@ -354,8 +495,73 @@ bool scan() {
 
     g_note = "Альбом: " + std::to_string(g_shots.size()) + " файлов, " +
              std::to_string(g_games.size() - 1) + " игр" +
+             (g_capsa_count != 0
+                  ? ", caps:a: " + std::to_string(g_capsa_count)
+                  : "") +
              (named ? ", названия из системы" : ", названия недоступны") +
              " [" + walked + "]";
+    return true;
+}
+
+bool materialize(const Shot& shot, std::string& path, std::string& error) {
+    if (!shot.from_capsa) {
+        path = shot.path;
+        return true;
+    }
+    if (shot.size <= 0 || shot.size > 64LL * 1024LL * 1024LL) {
+        error = "Знімок завеликий для відправлення";
+        return false;
+    }
+
+    (void)mkdir("sdmc:/switch", 0777);
+    (void)mkdir("sdmc:/switch/switchgram", 0777);
+    if (mkdir(tg3ds::app::upload::kAlbumCacheDirectory, 0777) != 0 &&
+        errno != EEXIST) {
+        error = "Не вдалося створити кеш знімків";
+        return false;
+    }
+
+    const CapsAlbumFileId id = caps_file_id(shot);
+    char filename[144]{};
+    std::snprintf(filename, sizeof(filename), "%s/%u-%016llx-%04u%02u%02u%02u%02u%02u%02u.jpg",
+                  tg3ds::app::upload::kAlbumCacheDirectory,
+                  static_cast<unsigned>(shot.storage),
+                  static_cast<unsigned long long>(shot.application_id),
+                  static_cast<unsigned>(shot.year),
+                  static_cast<unsigned>(shot.month),
+                  static_cast<unsigned>(shot.day),
+                  static_cast<unsigned>(shot.hour),
+                  static_cast<unsigned>(shot.minute),
+                  static_cast<unsigned>(shot.second),
+                  static_cast<unsigned>(shot.date_id));
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(shot.size));
+    std::uint64_t loaded = 0;
+    if (R_FAILED(capsaInitialize())) {
+        error = "Сервіс системного Альбому недоступний";
+        return false;
+    }
+    const Result result = capsaLoadAlbumFile(
+        &id, &loaded, bytes.data(), static_cast<std::uint64_t>(bytes.size()));
+    capsaExit();
+    if (R_FAILED(result) || loaded == 0 || loaded > bytes.size()) {
+        error = "Не вдалося прочитати знімок із системного Альбому";
+        return false;
+    }
+    std::FILE* file = std::fopen(filename, "wb");
+    if (file == nullptr) {
+        error = "Не вдалося записати тимчасовий файл знімка";
+        return false;
+    }
+    const std::size_t written =
+        std::fwrite(bytes.data(), 1, static_cast<std::size_t>(loaded), file);
+    const bool flushed = std::fflush(file) == 0;
+    const bool closed = std::fclose(file) == 0;
+    if (written != loaded || !flushed || !closed) {
+        (void)std::remove(filename);
+        error = "Помилка запису тимчасового знімка";
+        return false;
+    }
+    path = filename;
     return true;
 }
 
@@ -418,8 +624,28 @@ bool draw_thumbnail(const Shot& shot, float x, float y, float width,
         static_assert(kThumbSide <= tg3ds::ui::kMaxScaledDimension,
                       "decode_image_file_scaled would refuse this outright");
         g_decoded_this_frame = true;
-        if (!tg3ds::ui::decode_image_file_scaled(shot.path, kThumbSide,
-                                                 image)) {
+        bool decoded = false;
+        if (shot.from_capsa) {
+            std::vector<std::uint8_t> bytes(kThumbnailBufferSize);
+            std::uint64_t loaded = 0;
+            const CapsAlbumFileId id = caps_file_id(shot);
+            if (R_SUCCEEDED(capsaInitialize())) {
+                const Result result = capsaLoadAlbumFileThumbnail(
+                    &id, &loaded, bytes.data(),
+                    static_cast<std::uint64_t>(bytes.size()));
+                capsaExit();
+                if (R_SUCCEEDED(result) && loaded > 0 &&
+                    loaded <= bytes.size()) {
+                    bytes.resize(static_cast<std::size_t>(loaded));
+                    decoded = tg3ds::ui::decode_image_scaled(
+                        bytes, kThumbSide, image);
+                }
+            }
+        } else {
+            decoded = tg3ds::ui::decode_image_file_scaled(
+                shot.path, kThumbSide, image);
+        }
+        if (!decoded) {
             oldest->path = shot.path;
             oldest->failed = true;
             oldest->used = g_frame;

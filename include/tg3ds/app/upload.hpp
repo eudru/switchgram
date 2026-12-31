@@ -12,6 +12,13 @@ constexpr std::int64_t kSmallFileLimit = 10LL * 1024LL * 1024LL;
 constexpr std::int64_t kMaximumFileSize = 64LL * 1024LL * 1024LL;
 constexpr std::int32_t kPartSize = 128 * 1024;
 constexpr std::size_t kMaximumSources = 96;
+inline constexpr const char* kAlbumCacheDirectory =
+    "sdmc:/switch/switchgram/album-cache";
+
+inline bool is_temporary_album_source(const std::string& path) {
+    const std::string prefix = std::string{kAlbumCacheDirectory} + "/";
+    return path.compare(0, prefix.size(), prefix) == 0;
+}
 
 struct SourceFile {
     std::string path;

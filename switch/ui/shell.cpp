@@ -1958,7 +1958,13 @@ void Shell::complete_action(const UiAction& action, bool accepted) {
     if (!submits(action.type)) return;
 
     submission_pending_ = false;
-    if (!accepted) return;   // keep the draft; the user can retry or edit it
+    if (!accepted) {
+        if (action.type == UiActionType::ComposeAttachment &&
+            tg3ds::app::upload::is_temporary_album_source(action.path)) {
+            (void)std::remove(action.path.c_str());
+        }
+        return;  // keep the draft; the user can retry or edit it
+    }
 
     draft_.clear();
     // …and the composer's own text, which is the copy that actually comes back
@@ -2509,16 +2515,44 @@ void Shell::album_send() {
 
 void Shell::album_send_next() {
     if (album_queue_.empty() || submission_pending_) return;
-    const std::string path = album_queue_.front();
+    const std::string album_path = album_queue_.front();
     album_queue_.pop_front();
 
-    tg3ds::app::upload::SourceFile source;
+    const album::Shot* selected = nullptr;
+    for (const album::Shot& shot : album::shots()) {
+        if (shot.path == album_path) {
+            selected = &shot;
+            break;
+        }
+    }
+    if (selected == nullptr) {
+        notice_ = "Знімок більше не доступний";
+        notice_until_ms_ =
+            tg3ds::platform::monotonic_time_microseconds() / 1000 + 5000;
+        album_send_next();
+        return;
+    }
+
+    std::string path;
     std::string error;
+    if (!album::materialize(*selected, path, error)) {
+        notice_ = "Не відправити: " + error;
+        notice_until_ms_ =
+            tg3ds::platform::monotonic_time_microseconds() / 1000 + 5000;
+        album_send_next();
+        return;
+    }
+
+    tg3ds::app::upload::SourceFile source;
+    error.clear();
     if (!tg3ds::app::upload::inspect(path, source, error)) {
         // Size and type are the app layer's rules — 64 MiB, and a real regular
         // file — so its refusal is the one worth showing.
         notice_ = "Не отправить: " + error;
         notice_until_ms_ = tg3ds::platform::monotonic_time_microseconds() / 1000 + 5000;
+        if (tg3ds::app::upload::is_temporary_album_source(path)) {
+            (void)std::remove(path.c_str());
+        }
         album_send_next();
         return;
     }
@@ -2534,12 +2568,8 @@ void Shell::album_send_next() {
     if (album_caption_game_) {
         // "Название игры в подписи". Only the game's name: the file name is
         // a timestamp and a digest, which says nothing to the person reading.
-        for (const album::Shot& shot : album::shots()) {
-            if (shot.path != path) continue;
-            if (shot.game < album::games().size()) {
-                action.draft = album::games()[shot.game].name;
-            }
-            break;
+        if (selected->game < album::games().size()) {
+            action.draft = album::games()[selected->game].name;
         }
     }
     action.topic_id = model_.active_topic_id;

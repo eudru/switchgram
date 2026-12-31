@@ -9987,6 +9987,12 @@ void AppController::pump_attachment_preparation() {
         trace("could not finish attachment outbox: " + persist_error);
         return;
     }
+    if (upload::is_temporary_album_source(source_path)) {
+        // caps:a files were copied to this cache only so StagingJob could make
+        // its durable private copy. The outbox no longer references the
+        // temporary source after the checkpoint above.
+        (void)std::remove(source_path.c_str());
+    }
     rebuild_model();
     model_.status = "Attachment queued";
     model_.detail = model_.connected ? "Starting upload"

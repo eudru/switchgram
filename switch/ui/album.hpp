@@ -37,6 +37,19 @@ struct Shot {
     std::uint64_t stamp = 0;
     bool video = false;
     std::size_t game = 0;   // index into games(); 0 is "Все игры"
+    // Files in the Switch's internal album are not exposed through sdmc:.
+    // Keep the caps:a identity so the picker can preview and stage them.
+    bool from_capsa = false;
+    std::uint64_t application_id = 0;
+    std::uint16_t year = 0;
+    std::uint8_t month = 0;
+    std::uint8_t day = 0;
+    std::uint8_t hour = 0;
+    std::uint8_t minute = 0;
+    std::uint8_t second = 0;
+    std::uint8_t date_id = 0;
+    std::uint8_t storage = 0;
+    std::uint8_t content = 0;
 };
 
 struct Game {
@@ -51,6 +64,10 @@ struct Game {
 bool scan();
 bool scanned();
 void forget();
+
+// Copies a caps:a-backed screenshot into Switchgram's private cache so the
+// normal incremental attachment staging path can read it.
+bool materialize(const Shot& shot, std::string& path, std::string& error);
 
 const std::vector<Shot>& shots();
 const std::vector<Game>& games();
